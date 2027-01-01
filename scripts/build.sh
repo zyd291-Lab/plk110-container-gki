@@ -15,6 +15,19 @@ case ${RUST_PACK:-legacy} in
     ;;
   *) echo 'Unknown Rust toolchain' >&2; exit 1;;
 esac
+# Match the stable crate identity policy of Kleaf, without changing rustc -V,
+# the kernel release, module version records, or symbol matching rules.
+# kernel/build 72896261a1612d43fc2fa4c7788fd3ecddbed8d3, kleaf/impl/kernel_env.bzl
+case ${RUST_ID_MODE:-native} in
+  native) [[ ! -v RUSTC_FORCE_RUSTC_VERSION ]] ;;
+  kleaf)
+    [[ ${RUST_PACK:-legacy} == p2 && ! -v RUSTC_FORCE_RUSTC_VERSION ]]
+    native_version=$(rustc -V)
+    export RUSTC_FORCE_RUSTC_VERSION=rustc-android
+    [[ $(rustc -V) == "$native_version" ]]
+    ;;
+  *) echo 'Unknown Rust identity mode' >&2; exit 1;;
+esac
 export LIBCLANG_PATH="$work/clang19/lib" RUSTC=rustc BINDGEN=bindgen
 export ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu-
 export LOCALVERSION='' KBUILD_GENDWARFKSYMS_STABLE=1 KBUILD_BUILD_USER=plk110 KBUILD_BUILD_HOST=github-actions
@@ -38,6 +51,9 @@ if [[ $1 == config ]]; then
   if [[ ${RUST_PACK:-legacy} == p2 ]]; then
     cat "$work/rust-p2.txt" | tee -a "$dist/toolchain.txt"
     grep -Fxq 'bindgen 0.69.5' "$dist/toolchain.txt"
+    if [[ ${RUST_ID_MODE:-native} == kleaf ]]; then
+      echo "RUSTC_FORCE_RUSTC_VERSION=$RUSTC_FORCE_RUSTC_VERSION" | tee -a "$dist/toolchain.txt"
+    fi
   fi
   kmake rustavailable
   kmake gki_defconfig

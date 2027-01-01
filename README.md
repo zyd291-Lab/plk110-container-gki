@@ -150,3 +150,7 @@ python3 tools/bridge_layout.py work/stock.btf dist/current/ct8bp/data/Image
 前者接收含 `rust_binder.ko` 的本地 TSV 和多个解包后的同源接口清单目录。验证清单、共同源码提交与 tree、各自导入，再按参数顺序交叉比较。输出中模块 0 为本地样本，1 起为各构建样本；状态迁移逐项以第一个内核为参照，区分未解析转为匹配或冲突。不会重命名 Rust 符号。退出成功只表示比较完成，不证明可互换。
 
 后者比较六种结构体的直接布局，并从 BTF 的枚举和数组类型交叉核对 `skb_ext_id` 与 `skb_ext.offset` 长度。即使 `sizeof(skb_ext)` 不变也检查既有编号。发现差异返回 2，信息缺失或歧义报错；不覆盖所有嵌套类型、包处理语义或性能。
+
+### Kleaf Rust 标识复测
+
+`rustkleaf` 和 `rustp2` 使用相同的 p2 工具链、三组内核配置、同源模块检查及独立于网桥的并发通道。新增变量仅为 Android 通用构建规则中固定 crate 标识用的 `RUSTC_FORCE_RUSTC_VERSION=rustc-android`（`kernel/build` 的 `72896261a1612d43fc2fa4c7788fd3ecddbed8d3`，`kleaf/impl/kernel_env.bzl`）。不执行远程构建脚本。实际 rustc 版本必须保持不变，工具链记录额外列出该变量。原厂样本只做本地原名对照，既不改写产出的名称或 CRC，也不按相似名称放行。名称恢复后还要确认是 CRC 匹配还是显式冲突。
