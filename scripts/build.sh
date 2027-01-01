@@ -4,6 +4,11 @@ root=$(pwd); dist=$root/dist; work=$root/work
 source scripts/profile.sh
 [[ $(cat "$dist/profile.txt") == "$PROFILE" ]]
 export PATH="$work/rust/bin:$work/build-tools/bin:$work/clang19/bin:$PATH"
+if [[ $PROFILE == ct10* ]]; then
+  [[ ${RUST_PACK:-legacy} == p2 && ${RUST_ID_MODE:-native} == kleaf ]] || {
+    echo 'CT10 requires the p2 toolchain with Kleaf identity' >&2; exit 1;
+  }
+fi
 case ${RUST_PACK:-legacy} in
   legacy) ;;
   p2)

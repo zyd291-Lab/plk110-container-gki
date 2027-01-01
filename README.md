@@ -167,3 +167,15 @@ python3 tools/bridge_layout.py work/stock.btf dist/current/ct8bp/data/Image
 | ct9bp | ct9p | 再加 `0006`，检查与完整桥过滤的组合影响 |
 
 `0008` 只支持此配置，依赖 `0007`。额外使用一个 8 字节元数据块，计入 slab 申请、初始负载位置和写时复制长度，不从原有扩展槽位取空间。实际 slab 档位、热点路径和设备功耗影响未测。仅在 CT9P/CT9BP 对 `tools/bridge_layout.py` 指定 `--prefix`：仍要求原扩展编号 0、桥编号 1、内联数组长度 1、原头部偏移不变，额外的桥扩展依然报告差异。BTF 无法证明动态存储和网络转发的正确性。未修改模块检查、CRC 或早期配置；net_bridge、nf_queue_entry 和桥输入位仍需单独复查。这些构建不用于刷机。
+
+### CT10：合并验证，不用于刷机
+
+`integrate` 使用独立并发通道，三个单项或批次均固定 `rustp2` 和 Kleaf 标识、保留正常模块构建及检查。沿用 `0005` 至 `0008`，不加入 SYSVIPC、PIDS 或 v1 devices。
+
+| 版本 | 主要对照 | 验证目标 |
+|---|---|---|
+| ct10b | CT9BP / Kleaf CT0 | 只有桥过滤，切换 Rust 环境后检查完整导出能否保持 CT0 水平 |
+| ct10i | Kleaf CT7I | 合入 CT9BP 的桥过滤补丁，保留 PID/USER/IPC、POSIX 消息队列及精简 IPVLAN |
+| ct10ip | CT10I | 只再启用 xtables PHYSDEV 桥端口匹配 |
+
+`tools/merge_guard.py` 在同源模块检查后，基于公开 CI 产物的规范化 SHA256 检查全部导出（含类别与命名空间）、同源 Binder 导入及网桥字段和编号。若与对应公开对照不一致则失败，仍保留诊断产物供离线分析。网桥参照是 CT9BP **而非原厂**；它与 CT0 的 `br_input_skb_cb`、`net_bridge`、`nf_queue_entry` 直接布局仍有差异。前缀动态数据、实际加载、签名及转发行为不在此检查范围内。与原厂模块的原名匹配仅在本地进行，不上传手机采样。
