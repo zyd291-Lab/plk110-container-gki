@@ -47,6 +47,13 @@ def layouts(path, *, types=None):
             raise ValueError('truncated type')
         if types is not None and kind in (1, 2):
             types[type_id] = kind, name(idx), value, ()
+        if types is not None and kind == 3:
+            element, index, length = struct.unpack_from('<III', data, pos)
+            types[type_id] = kind, '', length, (element, index)
+        if types is not None and kind == 6:
+            fmt = '<Ii' if info >> 31 else '<II'
+            items = tuple((name(key), num) for key, num in struct.iter_unpack(fmt, data[pos:next_pos]))
+            types[type_id] = kind, name(idx), value, items
         if (kind == 4 and idx) or (types is not None and kind in (4, 5)):
             label = name(idx)
             fields = []

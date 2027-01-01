@@ -139,3 +139,14 @@ CT7S / CT7SI 的 BTF 检查另沿类型引用核对两处匿名联合、真实�
 | ct8bp | ct7b | 只用 `0005`，BRIDGE_NETFILTER=y 自动选中协议族，仍不启用 PHYSDEV |
 
 `0005` 使用 pernet 的 id/size 和 net_generic，保留各钩子的 RCU 访问与原注册流程。不复用已有存储、伪造版本或屏蔽字段检查。新 GPL 辅助接口是否进入最终导出表也需比对。检查 net、netns_nf 原字段，另查 skb_ext、net_bridge、br_input_skb_cb、nf_queue_entry；不能因为前两者恢复就认定网桥兼容。仅开启协议族不等于启用桥过滤。还需验证命名空间创建及销毁、并发收发、实际规则及额外访问开销，当前所有实验均不用于刷机。
+
+### 交叉比对与网桥扩展编号（仅本地）
+
+```sh
+python3 tools/binder_matrix.py work/full.tsv dist/previous/ct0 dist/current/ct0
+python3 tools/bridge_layout.py work/stock.btf dist/current/ct8bp/data/Image
+```
+
+前者接收含 `rust_binder.ko` 的本地 TSV 和多个解包后的同源接口清单目录。验证清单、共同源码提交与 tree、各自导入，再按参数顺序交叉比较。输出中模块 0 为本地样本，1 起为各构建样本；状态迁移逐项以第一个内核为参照，区分未解析转为匹配或冲突。不会重命名 Rust 符号。退出成功只表示比较完成，不证明可互换。
+
+后者比较六种结构体的直接布局，并从 BTF 的枚举和数组类型交叉核对 `skb_ext_id` 与 `skb_ext.offset` 长度。即使 `sizeof(skb_ext)` 不变也检查既有编号。发现差异返回 2，信息缺失或歧义报错；不覆盖所有嵌套类型、包处理语义或性能。
