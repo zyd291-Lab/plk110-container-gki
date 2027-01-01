@@ -1,0 +1,98 @@
+diff --git a/drivers/android/binder/Makefile b/drivers/android/binder/Makefile
+index c32dc64..c3bdf26 100644
+--- a/drivers/android/binder/Makefile
++++ b/drivers/android/binder/Makefile
+@@ -13,4 +13,5 @@ rust_binder-$(CONFIG_ANDROID_BINDER_IPC_RUST) := \
+ # not form a hard dependency on rust_binder.ko
+ ifdef CONFIG_ANDROID_BINDER_IPC_RUST
+ obj-y += rust_binder_hooks.o
++obj-$(CONFIG_IPC_NS) += rust_binder_ipc.o
+ endif
+diff --git a/drivers/android/binder/rust_binder_ipc.c b/drivers/android/binder/rust_binder_ipc.c
+new file mode 100644
+index 0000000..705538b
+--- /dev/null
++++ b/drivers/android/binder/rust_binder_ipc.c
+@@ -0,0 +1,18 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* Keep the core IPC namespace object private to vmlinux. */
++#include <linux/export.h>
++#include <linux/ipc_namespace.h>
++
++#include "rust_binder_ipc.h"
++
++bool rust_binder_is_initial_ipc_ns(const struct ipc_namespace *ns)
++{
++	return ns == &init_ipc_ns;
++}
++EXPORT_SYMBOL_NS_GPL(rust_binder_is_initial_ipc_ns, ANDROID_RUST_BINDER_IPC);
++
++void rust_binder_put_ipc_ns(struct ipc_namespace *ns)
++{
++	put_ipc_ns(ns);
++}
++EXPORT_SYMBOL_NS_GPL(rust_binder_put_ipc_ns, ANDROID_RUST_BINDER_IPC);
+diff --git a/drivers/android/binder/rust_binder_ipc.h b/drivers/android/binder/rust_binder_ipc.h
+new file mode 100644
+index 0000000..37c9366
+--- /dev/null
++++ b/drivers/android/binder/rust_binder_ipc.h
+@@ -0,0 +1,12 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef _RUST_BINDER_IPC_H
++#define _RUST_BINDER_IPC_H
++
++#include <linux/types.h>
++
++struct ipc_namespace;
++
++bool rust_binder_is_initial_ipc_ns(const struct ipc_namespace *ns);
++void rust_binder_put_ipc_ns(struct ipc_namespace *ns);
++
++#endif
+diff --git a/drivers/android/binder/rust_binderfs.c b/drivers/android/binder/rust_binderfs.c
+index 47c8007..735c428 100644
+--- a/drivers/android/binder/rust_binderfs.c
++++ b/drivers/android/binder/rust_binderfs.c
+@@ -35,6 +35,11 @@
+ 
+ #include "rust_binder.h"
+ #include "rust_binder_internal.h"
++#include "rust_binder_ipc.h"
++
++#ifdef CONFIG_IPC_NS
++MODULE_IMPORT_NS(ANDROID_RUST_BINDER_IPC);
++#endif
+ 
+ #define FIRST_INODE 1
+ #define SECOND_INODE 2
+@@ -123,7 +128,7 @@ static int binderfs_binder_device_create(struct inode *ref_inode,
+ 	struct super_block *sb = ref_inode->i_sb;
+ 	struct binderfs_info *info = sb->s_fs_info;
+ #if defined(CONFIG_IPC_NS)
+-	bool use_reserve = (info->ipc_ns == &init_ipc_ns);
++	bool use_reserve = rust_binder_is_initial_ipc_ns(info->ipc_ns);
+ #else
+ 	bool use_reserve = true;
+ #endif
+@@ -393,7 +398,7 @@ static int binderfs_binder_ctl_create(struct super_block *sb)
+ 	struct dentry *root = sb->s_root;
+ 	struct binderfs_info *info = sb->s_fs_info;
+ #if defined(CONFIG_IPC_NS)
+-	bool use_reserve = (info->ipc_ns == &init_ipc_ns);
++	bool use_reserve = rust_binder_is_initial_ipc_ns(info->ipc_ns);
+ #else
+ 	bool use_reserve = true;
+ #endif
+@@ -804,8 +809,10 @@ static void binderfs_kill_super(struct super_block *sb)
+ 	 */
+ 	kill_litter_super(sb);
+ 
++#ifdef CONFIG_IPC_NS
+ 	if (info && info->ipc_ns)
+-		put_ipc_ns(info->ipc_ns);
++		rust_binder_put_ipc_ns(info->ipc_ns);
++#endif
+ 
+ 	kfree(info);
+ }

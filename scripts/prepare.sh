@@ -15,6 +15,10 @@ git -C common checkout -q --detach "$rev"
 grep -qx 'KMI_GENERATION=6' common/build.config.constants
 grep -qx 'CLANG_VERSION=r536225' common/build.config.constants
 printf '%s\n' "$repo" "$rev" "$tree" > ../dist/source.txt
+patch=patches/0001-rust-binder-ipc.patch
+git -C common apply --check --whitespace=error "$root/$patch"
+git -C common apply --whitespace=error "$root/$patch"
+(cd "$root" && sha256sum "$patch") >> ../dist/source.txt
 base=https://github.com/cctv18/oneplus_sm8650_toolchain/releases/download/LLVM-Clang19-r536225
 while read -r hash zip; do
   curl --proto '=https' --proto-redir '=https' -fLsS --retry 3 --max-time 300 "$base/$zip" -o "$zip"

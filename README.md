@@ -24,3 +24,7 @@ ct-run native make -j4    # 原生策略，不提权
 ## 查看本机状态
 
 在 Gold 目录下安装可执行的 `tools/ct-stat` 到 `~/.local/bin/ct-stat`。运行 `ct-stat` 查看整机电池温度、CPU/GPU 瞬时频率与 10 秒平均资源等待占比（PSI），或用 `ct-run eco ct-stat` 核对当前模式。无需 root，不常驻、不联网。PSI 反映有任务等待某类资源的时间占比，不是 CPU 使用率。实机的 `power_now` 返回 0，`current_now` 单位不明确，因此不推断瓦数。
+
+## IPC 命名空间与 Rust Binder
+
+`patches/0001-rust-binder-ipc.patch` 针对锁定的 6.12.69 提交。在 `CONFIG_IPC_NS=y` 和 Rust Binder 模块并存时，原版 rust_binderfs 依赖未导出的 `init_ipc_ns` 和 `put_ipc_ns`。补丁在 Binder 内置部分提供初始命名空间判断及引用释放两个接口，并在 `ANDROID_RUST_BINDER_IPC` 符号命名空间中 GPL 导出，模块显式导入。不把全局命名空间对象或原始函数加入公共导出，不修改 Binder 的设备保留策略、引用获取与释放时机。保留 MODPOST，构建后检查两个导出是否存在。符号命名空间是依赖声明，不是模块访问控制。此补丁针对本次源码构建，不替换手机自带的模块。

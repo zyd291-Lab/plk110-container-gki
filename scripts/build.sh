@@ -35,8 +35,14 @@ fi
 [[ $1 == image ]]
 df -h .
 kmake Image > "$work/make.log" 2>&1 || { grep -E 'error:|Error [0-9]|ERROR:|not found' "$work/make.log" |tail -40 || :; tail -55 "$work/make.log"; exit 1; }
-cp out/arch/arm64/boot/Image "$dist/Image"
 cp out/vmlinux.symvers "$dist/"
+# Fail closed if a binderfs helper was trimmed or lost its GPL namespace.
+for sym in rust_binder_is_initial_ipc_ns rust_binder_put_ipc_ns; do
+  awk -v sym="$sym" '$2 == sym && $3 == "vmlinux" && $4 == "EXPORT_SYMBOL_GPL" && $5 == "ANDROID_RUST_BINDER_IPC" {ok=1} END {exit !ok}' out/vmlinux.symvers || {
+    echo "::error::Missing namespaced Binder helper $sym"; exit 1;
+  }
+done
+cp out/arch/arm64/boot/Image "$dist/Image"
 cp out/abi_symbollist.raw out/protected_module_names_list "$dist/"
 cd "$dist"
 python3 - <<'PY'
