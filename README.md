@@ -101,3 +101,15 @@ ct-run native make -j4    # 原生策略，不提权
 `0003` 让原本默认开启的 IPVLAN_L3S 可配置；只在指定实验中关闭，不宣称支持 L3S。保留 Netfilter 和已有防火墙功能。对照 CT2I 与 ct7ip/ct7l、CT2B 与 ct7b，关注自动依赖和真正变化的字段。
 
 不增加 CGROUP_PIDS / CGROUP_DEVICE，不复用或移除已有子系统槽位。分别检查 cgroup 数组和子系统编号；原有 CGROUP_BPF 不代表 v1 devices 或 pids 已经可用。
+
+### 区分冲突数量、冲突集合和具体 CRC
+
+在仓库根目录离线运行，参数顺序为本机导入、提供方、目标产物目录、一个或多个对照产物目录。例如：
+
+```sh
+python3 tools/abi_delta.py work/full.tsv work/providers.tsv \
+  dist/combined/data dist/bridge/data dist/virtual/data
+python3 -m unittest discover -s tests
+```
+
+先检查各组 `Image`、`kernel.config`、`source.txt`、`vmlinux.symvers` 与本地 SHA256SUMS，要求源提交和 tree 相同；清单本身不是签名。全量导出按名字比较 CRC、导出类别和命名空间。手机样本的冲突键是 `(符号名, 模块要求的 CRC)`，不是模块文件数。`shared_different_crc` 表示同一冲突键但两个内核提供的 CRC 不同。`target_crc_not_reproduced` 表示所有对照都未给出与目标一致的冲突 CRC；即使冲突集合恰等于并集，该值也可能非零。不推断单一根因。未解析和模块候选另列。本工具成功退出仅表示比较完成，不是兼容性放行。只在本地使用手机样本，不上传到 CI。
