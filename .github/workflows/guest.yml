@@ -1,0 +1,43 @@
+name: PLK110 已编译 Image 的 ARM64 虚拟机功能复核
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: 'all 并行对照 / 选单项复核'
+        type: choice
+        options: [all, ct7i, ct10b, ct10i, ct10ip]
+        default: all
+        required: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: plk110-guest-functional
+  cancel-in-progress: false
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        profile: ${{ inputs.suite == 'all' && fromJSON('["ct7i","ct10b","ct10i","ct10ip"]') || fromJSON(format('["{0}"]', inputs.suite)) }}
+    env:
+      PROFILE: ${{ matrix.profile }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: 仅取锁定提交的已通过镜像并验证摘要
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 vm/source.py
+      - name: 在临时运行器安装 QEMU 和交叉编译依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-system-arm gcc-aarch64-linux-gnu libc6-dev-arm64-cross cpio
+      - name: 无磁盘无外网来宾测试
+        run: |
+          set -eo pipefail
+          bash vm/run.sh | tee -a "$GITHUB_STEP_SUMMARY"

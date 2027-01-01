@@ -179,3 +179,13 @@ python3 tools/bridge_layout.py work/stock.btf dist/current/ct8bp/data/Image
 | ct10ip | CT10I | 只再启用 xtables PHYSDEV 桥端口匹配 |
 
 `tools/merge_guard.py` 在同源模块检查后，基于公开 CI 产物的规范化 SHA256 检查全部导出（含类别与命名空间）、同源 Binder 导入及网桥字段和编号。若与对应公开对照不一致则失败，仍保留诊断产物供离线分析。网桥参照是 CT9BP **而非原厂**；它与 CT0 的 `br_input_skb_cb`、`net_bridge`、`nf_queue_entry` 直接布局仍有差异。前缀动态数据、实际加载、签名及转发行为不在此检查范围内。与原厂模块的原名匹配仅在本地进行，不上传手机采样。
+
+### ARM64 虚拟机功能复核（仅 GitHub 临时运行器）
+
+手动选择 `guest.yml` 的 `all` 或单个对照。仅接受 `vm/source.py` 列出的本组织主分支、指定构建提交和首次运行的成功任务；检查 GitHub 产物摘要、内部清单、源码提交、工具链、ARM64 4K 头及实际来宾 release。不下载或加载手机模块。产物过期时停止，不会自动换成其他版本、触发重编或发布镜像。
+
+用 QEMU `virt` 的 TCG 模拟启动原始 Image 和临时静态 initramfs，无主机目录映射、外接网卡和虚拟磁盘。仅虚拟机使用 PL011 控制台收集输出，不改变手机内核或外设。测试程序只允许作为指定版本的来宾 PID 1 运行，不要在手机或宿主机直接执行。它不模拟 ColorOS、手机固件、真实驱动、AVB 或 Root。
+
+- CT7I、CT10I、CT10IP：用户和 PID 命名空间、独立 POSIX 消息队列、BinderFS 反复挂载及 OverlayFS 写时复制和 xattr。CT10B 不包含这组功能，不计作通过。
+- 各组：挂载 cgroup v2、创建空分组并记录可见控制器；不宣称支持 PIDS 或 v1 devices。每轮新建网络命名空间与两对 veth，桥接两个独立端点，四轮共 128 次双向 UDP 交付，对比 CT7I 与启用桥过滤配置的 IPv4 FORWARD 计数。CT10IP 另查 PHYSDEV 注册状态，不代替规则匹配测试。
+- 结果要求内核版本、逐项标识、每轮计数和关机退出码全部满足预期。编译成功或模拟器退出不能单独算通过。QEMU 耗时不作为真机性能、稳定性或功耗结论。

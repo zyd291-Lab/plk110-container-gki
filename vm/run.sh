@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true && -d ${RUNNER_TEMP:?} ]]
+case ${PROFILE:?} in ct7i|ct10b|ct10i|ct10ip) ;; *) exit 2;; esac
+release="6.12.69-android16-6-plk110-$PROFILE-4k"
+root="$RUNNER_TEMP/guest"
+mkdir -p "$root"/{dev,sys,proc}
+aarch64-linux-gnu-gcc -std=gnu11 -static -O2 -Wall -Wextra -Werror \
+  "-DPROFILE=\"$PROFILE\"" "-DEXPECT_RELEASE=\"$release\"" vm/init.c vm/network.c -lrt -o "$root/init"
+(cd "$root" && find . -print0 | cpio --quiet -o -0 --owner=0:0 -H newc | gzip -n -1) >"$RUNNER_TEMP/initrd.gz"
+# No host filesystem, block drive, KVM, external interface, monitor, or input.
+status=0
+timeout --kill-after=8 210 qemu-system-aarch64 -machine virt,gic-version=3 -cpu max \
+  -accel tcg -smp 2 -m 1536 -nodefaults -display none -nic none -monitor none \
+  -no-reboot -serial stdio -kernel "$RUNNER_TEMP/Image" -initrd "$RUNNER_TEMP/initrd.gz" \
+  -append 'console=ttyAMA0,115200 earlycon=pl011,0x9000000 rdinit=/init panic=3' \
+  </dev/null >"$RUNNER_TEMP/guest.log" 2>&1 || status=$?
+python3 vm/result.py "$PROFILE" "$RUNNER_TEMP/guest.log" "$status"

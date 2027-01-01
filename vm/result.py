@@ -1,0 +1,38 @@
+"""Validate guest test markers. Process exit alone is not a pass."""
+from pathlib import Path
+import re
+import sys
+
+
+def validate(profile, text, status):
+    if profile not in ('ct7i', 'ct10b', 'ct10i', 'ct10ip'):
+        raise ValueError('unexpected profile')
+    expected = ['cgroup2', 'isolated-bridge']
+    if profile != 'ct10b':
+        expected[:0] = ['userns-map', 'pidns-proc', 'posix-ipc', 'binderfs-lifecycle', 'tmpfs-overlay-xattr']
+    markers = [s for s in text.splitlines() if s.startswith('PLK_')]
+    for s in markers:
+        print(s[:300])
+    if status or re.search(r'Kernel panic|BUG:|Oops:|WARNING: CPU:|KASAN:|PLK_ERROR|Call trace:', text):
+        raise ValueError(f'abnormal kernel or emulator status: {status}')
+    if not markers or markers[0] != f'PLK_BOOT 6.12.69-android16-6-plk110-{profile}-4k':
+        raise ValueError('wrong or missing guest boot marker')
+    if [s for s in markers if s.startswith('PLK_TEST ')] != [f'PLK_TEST {s} PASS' for s in expected]:
+        raise ValueError('guest tests failed, missing or duplicated')
+    net = re.findall(r'^PLK_NET cycle=(\d+) udp=32 forwarded=(\d+) physdev_registered=(\d+)$', text, re.M)
+    if len(net) != 4 or any(int(n) != i or int(p) != (profile == 'ct10ip') or
+                            (int(f) != 0 if profile == 'ct7i' else int(f) < 32)
+                            for i, (n, f, p) in enumerate(net)):
+        raise ValueError('bridge control/counters failed')
+    if markers[-1] != f'PLK_DONE {profile} failures=0':
+        raise ValueError('guest did not finish cleanly')
+
+
+if __name__ == '__main__':
+    log = Path(sys.argv[2]).read_text(errors='replace')
+    try:
+        validate(sys.argv[1], log, int(sys.argv[3]))
+    except ValueError:
+        for line in log.splitlines()[-65:]:
+            print('guest |', line[:220])
+        raise

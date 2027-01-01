@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: GPL-2.0
+// Static PID 1 for a disposable ARM64 virt guest. No block devices or external NICs.
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <mqueue.h>
+#include <sched.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mount.h>
+#include <sys/prctl.h>
+#include <sys/reboot.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
+#include <sys/utsname.h>
+#include <sys/wait.h>
+#include <sys/xattr.h>
+#include <unistd.h>
+#include "probe.h"
+
+static bool container, bridge, physdev;
+static int failures;
+
+static int child_ok(pid_t pid)
+{
+    int status;
+    if (pid < 1 || waitpid(pid, &status, 0) != pid)
+        return 0;
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+static void test(const char *label, int (*fn)(void))
+{
+    pid_t child = fork();
+    if (!child) {
+        alarm(35);
+        _exit(fn());
+    }
+    int ok = child_ok(child);
+    printf("PLK_TEST %s %s\n", label, ok ? "PASS" : "FAIL");
+    failures += !ok;
+}
+
+static int put(const char *path, const char *s)
+{
+    int fd = open(path, O_WRONLY | O_CLOEXEC);
+    CHECK(fd >= 0);
+    CHECK(write(fd, s, strlen(s)) == (ssize_t)strlen(s));
+    CHECK(!close(fd));
+    return 0;
+}
+
+static int user_mapping(void)
+{
+    CHECK(!unshare(CLONE_NEWUSER));
+    if (put("/proc/self/setgroups", "deny\n") || put("/proc/self/uid_map", "0 0 1\n") ||
+        put("/proc/self/gid_map", "0 0 1\n"))
+        return 1;
+    CHECK(getuid() == 0 && getgid() == 0);
+    CHECK(!unshare(CLONE_NEWNS));
+    return 0;
+}
+
+static int pid_namespace(void)
+{
+    CHECK(!unshare(CLONE_NEWPID | CLONE_NEWNS));
+    pid_t pid = fork();
+    if (!pid) {
+        CHECK(getpid() == 1);
+        CHECK(!mount("proc", "/proc", "proc", 0, NULL));
+        char s[16];
+        CHECK(readlink("/proc/self", s, sizeof(s)) == 1 && s[0] == '1');
+        return 0;
+    }
+    CHECK(child_ok(pid));
+    return 0;
+}
+
+static int ipc_queue(void)
+{
+    struct mq_attr attr = {.mq_maxmsg = 2, .mq_msgsize = 32};
+    const char *name = "/plk-queue";
+    mqd_t outer = mq_open(name, O_CREAT | O_EXCL | O_RDWR | O_NONBLOCK, 0600, &attr);
+    CHECK(outer != (mqd_t)-1);
+    CHECK(!mq_send(outer, "outer", 6, 0));
+    pid_t pid = fork();
+    if (!pid) {
+        CHECK(!mq_close(outer));
+        CHECK(!unshare(CLONE_NEWIPC));
+        CHECK(mq_open(name, O_RDONLY) == (mqd_t)-1 && errno == ENOENT);
+        mqd_t inner = mq_open(name, O_CREAT | O_EXCL | O_RDWR | O_NONBLOCK, 0600, &attr);
+        CHECK(inner != (mqd_t)-1);
+        CHECK(!mq_send(inner, "inner", 6, 0));
+        char b[32];
+        CHECK(mq_receive(inner, b, sizeof(b), NULL) == 6 && !memcmp(b, "inner", 6));
+        CHECK(!mq_close(inner) && !mq_unlink(name));
+        return 0;
+    }
+    CHECK(child_ok(pid));
+    char b[32];
+    CHECK(mq_receive(outer, b, sizeof(b), NULL) == 6 && !memcmp(b, "outer", 6));
+    CHECK(!mq_close(outer) && !mq_unlink(name));
+    return 0;
+}
+
+static int binderfs(void)
+{
+    CHECK(!unshare(CLONE_NEWIPC | CLONE_NEWNS));
+    CHECK(!mkdir("/binder", 0700));
+    for (int i = 0; i < 4; i++) {
+        CHECK(!mount("binder", "/binder", "binder", 0, NULL));
+        struct stat st;
+        CHECK(!stat("/binder/binder-control", &st) && S_ISCHR(st.st_mode));
+        CHECK(!umount("/binder"));
+    }
+    return 0;
+}
+
+static int storage(void)
+{
+    CHECK(!unshare(CLONE_NEWNS));
+    CHECK(!mkdir("/lab", 0700));
+    CHECK(!mount("tmpfs", "/lab", "tmpfs", MS_NODEV | MS_NOSUID, "size=16m"));
+    CHECK(!mkdir("/lab/l", 0700) && !mkdir("/lab/u", 0700));
+    CHECK(!mkdir("/lab/w", 0700) && !mkdir("/lab/m", 0700));
+    int fd = open("/lab/l/demo", O_WRONLY | O_CREAT | O_EXCL, 0600);
+    CHECK(fd >= 0 && write(fd, "old", 3) == 3 && !close(fd));
+    CHECK(!setxattr("/lab/l/demo", "user.plk", "A", 1, 0));
+    CHECK(!mount("overlay", "/lab/m", "overlay", 0,
+                 "lowerdir=/lab/l,upperdir=/lab/u,workdir=/lab/w"));
+    CHECK(!put("/lab/m/demo", "new"));
+    const char *paths[] = {"/lab/l/demo", "/lab/u/demo", "/lab/m/demo"};
+    for (int i = 0; i < 3; i++) {
+        char data[3], x;
+        fd = open(paths[i], O_RDONLY);
+        CHECK(fd >= 0 && read(fd, data, 3) == 3 && !close(fd));
+        CHECK(!memcmp(data, i ? "new" : "old", 3));
+        CHECK(getxattr(paths[i], "user.plk", &x, 1) == 1 && x == 'A');
+    }
+    CHECK(!umount("/lab/m") && !umount("/lab"));
+    return 0;
+}
+
+static int cgroups(void)
+{
+    CHECK(!unshare(CLONE_NEWNS));
+    CHECK(!mkdir("/cg", 0700));
+    CHECK(!mount("none", "/cg", "cgroup2", 0, NULL));
+    FILE *f = fopen("/cg/cgroup.controllers", "r");
+    char line[512];
+    CHECK(f && fgets(line, sizeof(line), f));
+    printf("PLK_CONTROLLERS %s", line);
+    fclose(f);
+    CHECK(!mkdir("/cg/scope", 0700));
+    CHECK(access("/cg/scope/cgroup.procs", R_OK) == 0);
+    CHECK(!rmdir("/cg/scope") && !umount("/cg"));
+    return 0;
+}
+
+static int network(void)
+{
+    return bridge_test(bridge, physdev);
+}
+
+int main(void)
+{
+    // Even accidental invocation on a regular host must do nothing.
+    if (getpid() != 1 || getuid() != 0)
+        return 125;
+    struct utsname u;
+    if (uname(&u) || strcmp(u.machine, "aarch64") || strcmp(u.release, EXPECT_RELEASE))
+        return 125;
+    mkdir("/dev", 0755);
+    mknod("/dev/ttyAMA0", S_IFCHR | 0600, makedev(204, 64));
+    int tty = open("/dev/ttyAMA0", O_WRONLY | O_NOCTTY);
+    if (tty >= 0) {
+        dup2(tty, 1);
+        dup2(tty, 2);
+    }
+    setvbuf(stdout, NULL, _IONBF, 0);
+    printf("PLK_BOOT %s\n", u.release);
+    if (mount("proc", "/proc", "proc", 0, NULL) || mount("sysfs", "/sys", "sysfs", 0, NULL)) {
+        perror("mount proc/sysfs");
+        return 1;
+    }
+    container = strcmp(PROFILE, "ct10b") != 0;
+    bridge = strcmp(PROFILE, "ct7i") != 0;
+    physdev = !strcmp(PROFILE, "ct10ip");
+    if (container) {
+        test("userns-map", user_mapping);
+        test("pidns-proc", pid_namespace);
+        test("posix-ipc", ipc_queue);
+        test("binderfs-lifecycle", binderfs);
+        test("tmpfs-overlay-xattr", storage);
+    }
+    test("cgroup2", cgroups);
+    test("isolated-bridge", network);
+    printf("PLK_DONE %s failures=%d\n", PROFILE, failures);
+    sync();
+    reboot(RB_POWER_OFF);
+    return 1;
+}
