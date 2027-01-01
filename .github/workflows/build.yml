@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: 'ct0 基线 / split 初筛 / refine 二轮分解及 CT6 / isolate 三轮拆分 / combine CT7 合并 / probe 网络对照'
+        description: 'ct0 基线 / split 初筛 / refine 二轮分解及 CT6 / isolate 三轮拆分 / combine CT7 合并 / probe 网络对照 / bindercheck 同源模块'
         type: choice
-        options: [ct0, ct1, ct2, ct3, ct4p, ct4u, ct5m, ct5s, split, ct2b, ct2v, ct3p, ct3d, ct6, ct6f, refine, ct2m, ct2i, ct2x, ct6fs, ct6nat, ct6xt, isolate, ct7, ct7s, ct7i, ct7si, ct7ip, ct7l, ct7b, combine, probe]
+        options: [ct0, ct1, ct2, ct3, ct4p, ct4u, ct5m, ct5s, split, ct2b, ct2v, ct3p, ct3d, ct6, ct6f, refine, ct2m, ct2i, ct2x, ct6fs, ct6nat, ct6xt, isolate, ct7, ct7s, ct7i, ct7si, ct7ip, ct7l, ct7b, combine, probe, bindercheck]
         default: ct0
         required: true
 permissions:
@@ -25,6 +25,7 @@ jobs:
               || inputs.profile == 'isolate' && fromJSON('["ct2m","ct2i","ct2x","ct6fs","ct6nat","ct6xt"]')
               || inputs.profile == 'combine' && fromJSON('["ct7","ct7s","ct7i","ct7si"]')
               || inputs.profile == 'probe' && fromJSON('["ct7ip","ct7l","ct7b"]')
+              || inputs.profile == 'bindercheck' && fromJSON('["ct0","ct7i","ct7si"]')
               || fromJSON(format('["{0}"]', inputs.profile)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 115
@@ -72,6 +73,23 @@ jobs:
           bash scripts/build.sh image
           echo "Image stage: ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
           cat dist/layout.txt dist/oplus-exports.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: 核对同源 Rust Binder 模块的实际导入
+        if: inputs.profile == 'bindercheck'
+        run: |
+          bash scripts/build.sh binder
+          cat binder-report/binder-result.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: 仅上传同源接口清单，不含模块或签名材料
+        if: always() && inputs.profile == 'bindercheck'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: binder-${{ matrix.profile }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            binder-report/*.txt
+            binder-report/kernel.config
+            binder-report/vmlinux.symvers
+            binder-report/SHA256SUMS
+          retention-days: 14
+          if-no-files-found: warn
       - name: 保存诊断信息
         if: always()
         run: |

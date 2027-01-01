@@ -11,3 +11,5 @@ work/
 dist/
 *.btf
 *.tsv
+
+/binder-report/

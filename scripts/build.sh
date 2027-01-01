@@ -43,6 +43,21 @@ if [[ $1 == config ]]; then
   python3 "$root/scripts/verify-profile.py" "$PROFILE" out/.config
   exit "$failed"
 fi
+if [[ $1 == binder ]]; then
+  # Use the same out/ as the finished Image. Never export the module or keys.
+  diag="$root/binder-report"
+  mkdir -p "$diag"
+  grep -qx 'CONFIG_ANDROID_BINDER_IPC_RUST=m' out/.config
+  grep -qx 'drivers/android/binder/rust_binder' out/protected_module_names_list
+  cp "$dist"/{vmlinux.symvers,kernel.config,profile.txt,source.txt,release.txt,toolchain.txt} "$diag/"
+  kmake modules >> "$work/make.log" 2>&1 || { tail -60 "$work/make.log"; exit 1; }
+  cmp "$dist/kernel.config" out/.config
+  cmp "$dist/vmlinux.symvers" out/vmlinux.symvers
+  cmp "$dist/Image" out/arch/arm64/boot/Image
+  python3 "$root/tools/binder_versions.py" out/drivers/android/binder/rust_binder.ko "$dist/vmlinux.symvers" "$diag"
+  (cd "$diag" && sha256sum *.txt kernel.config vmlinux.symvers > SHA256SUMS)
+  exit 0
+fi
 [[ $1 == image ]]
 df -h .
 kmake Image > "$work/make.log" 2>&1 || { grep -E 'error:|Error [0-9]|ERROR:|not found' "$work/make.log" |tail -40 || :; tail -55 "$work/make.log"; exit 1; }

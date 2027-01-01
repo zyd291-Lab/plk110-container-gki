@@ -11,7 +11,8 @@ WATCH = ('task_struct', 'module', 'cgroup', 'css_set', 'net', 'net_device',
          'sk_buff', 'sock', 'nsproxy', 'user_namespace', 'pid_namespace', 'cred')
 
 
-def layouts(path):
+def layouts(path, *, types=None):
+    """Return direct layouts, optionally keeping type references for a targeted check."""
     data = Path(path).read_bytes()
     start = data.find(MAGIC)
     if start < 0 or data.find(MAGIC, start + 1) >= 0:
@@ -29,8 +30,14 @@ def layouts(path):
         return data[strings+i:data.index(b'\0', strings+i, stop)].decode('utf8')
 
     result, ambiguous = {}, set()
+    type_id = 0
     while pos < end:
+        if end - pos < 12:
+            raise ValueError('truncated type header')
+        type_id += 1
         idx, info, value = struct.unpack_from('<III', data, pos)
+        if info & 0x60ff0000:
+            raise ValueError('reserved BTF info bits set')
         kind, count = (info >> 24) & 31, info & 65535
         if not 1 <= kind <= 19:
             raise ValueError(f'unsupported BTF kind: {kind}')
@@ -38,16 +45,21 @@ def layouts(path):
         next_pos = pos + FIXED.get(kind, 0) + VARIABLE.get(kind, 0) * count
         if next_pos > end:
             raise ValueError('truncated type')
-        if kind == 4 and idx:
+        if types is not None and kind in (1, 2):
+            types[type_id] = kind, name(idx), value, ()
+        if (kind == 4 and idx) or (types is not None and kind in (4, 5)):
             label = name(idx)
             fields = []
-            for member, _, bits in struct.iter_unpack('<III', data[pos:next_pos]):
+            for member, target, bits in struct.iter_unpack('<III', data[pos:next_pos]):
                 width = bits >> 24 if info >> 31 else 0
-                fields.append((name(member), bits & 0xffffff if info >> 31 else bits, width))
-            shape = value, tuple(fields)
-            if label in result and result[label] != shape:
-                ambiguous.add(label)
-            result[label] = shape
+                fields.append((name(member), bits & 0xffffff if info >> 31 else bits, width, target))
+            if types is not None:
+                types[type_id] = kind, label, value, tuple(fields)
+            if kind == 4 and idx:
+                shape = value, tuple(field[:3] for field in fields)
+                if label in result and result[label] != shape:
+                    ambiguous.add(label)
+                result[label] = shape
         pos = next_pos
     return {k: v for k, v in result.items() if k not in ambiguous}
 

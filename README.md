@@ -115,3 +115,9 @@ python3 -m unittest discover -s tests
 先检查各组 `Image`、`kernel.config`、`source.txt`、`vmlinux.symvers` 与本地 SHA256SUMS，要求源提交和 tree 相同；清单本身不是签名。全量导出按名字比较 CRC、导出类别和命名空间。手机样本的冲突键是 `(符号名, 模块要求的 CRC)`，不是模块文件数。`shared_different_crc` 表示同一冲突键但两个内核提供的 CRC 不同。`target_crc_not_reproduced` 表示所有对照都未给出与目标一致的冲突 CRC；即使冲突集合恰等于并集，该值也可能非零。不推断单一根因。未解析和模块候选另列。本工具成功退出仅表示比较完成，不是兼容性放行。只在本地使用手机样本，不上传到 CI。
 
 `modabi.py collect` 只将有有效版本记录的文件写入 TSV。空版本表不是 CRC 匹配：部分文件无记录时返回 3 并在标准错误报告数量；所有文件都不能核验、或发现损坏的版本表时返回 1。即使有部分输出也不能把未覆盖文件计作通过。额外模块的结果须与固定对照样本分开保存。
+
+### CT7 后续：同源 Binder 对照
+
+`bindercheck` 手动并行复测 `ct0`、`ct7i`、`ct7si`。先构建 Image，再用该目录编译模块，并比较 `.config`、Image 及完整 `vmlinux.symvers`，有变化即停止。`tools/binder_versions.py` 检查同一构建中实际生成的 `rust_binder.ko` 的版本表，逐个核对原始符号名及 CRC。额外的小型 `binder-...` 产物只含 CI 生成的版本清单和元数据，不含 `.ko`、签名密钥或设备样本。不得用该结果替代手机原厂 Binder 模块的检查。没有改写模块、符号或系统启动列表。
+
+CT7S / CT7SI 的 BTF 检查另沿类型引用核对两处匿名联合、真实字段、内层指针及链表，不依赖 BTF 编号。原有 `task_struct` 仍如实报告为变化；这不是所有嵌套类型的完整 ABI 比较。
