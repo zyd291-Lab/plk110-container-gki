@@ -20,3 +20,7 @@ ct-run native make -j4    # 原生策略，不提权
 ## 版本核验（仅本地）
 
 `tools/modabi.py collect` 从标准输入的 tar 流解析 ARM64 .ko 版本表，生成本地 TSV，不解包、不加载任何模块。`python3 tools/modabi.py check work/device.tsv path/to/vmlinux.symvers` 检查同名符号的 CRC。有明确不匹配时返回 2，不可依赖该内核启动。未解析的符号需要继续比对模块间导出；无已知冲突也不证明签名、KMI、布局、AVB、启动或运行正常。
+
+## 查看本机状态
+
+在 Gold 目录下安装可执行的 `tools/ct-stat` 到 `~/.local/bin/ct-stat`。运行 `ct-stat` 查看整机电池温度、CPU/GPU 瞬时频率与 10 秒平均资源等待占比（PSI），或用 `ct-run eco ct-stat` 核对当前模式。无需 root，不常驻、不联网。PSI 反映有任务等待某类资源的时间占比，不是 CPU 使用率。实机的 `power_now` 返回 0，`current_now` 单位不明确，因此不推断瓦数。

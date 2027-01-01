@@ -1,0 +1,32 @@
+#!/usr/bin/python3 -I
+"""Read-only PLK110 snapshot. Missing sysfs counters aren't reported as zero."""
+from pathlib import Path
+import re
+import os
+
+
+def read(file):
+    try:
+        return Path(file).read_text().strip()
+    except OSError:
+        return ''
+
+
+def scaled(file, scale, unit):
+    value = read(file)
+    return f'{int(value)/scale:g}{unit}' if value.isdecimal() else '—'
+
+
+battery = '/sys/class/power_supply/battery/'
+print('整机电量', scaled(battery+'capacity',1,'%'), '电池温度',scaled(battery+'temp',10,'°C'),
+      '电压',scaled(battery+'voltage_now',1e6,'V'))
+for n in [0,6]:
+    base = f'/sys/devices/system/cpu/cpufreq/policy{n}/'
+    print('CPU',read(base+'related_cpus') or '—', '|',read(base+'scaling_governor') or '—',
+          scaled(base+'scaling_cur_freq',1000,'MHz'))
+print('GPU',scaled('/sys/class/kgsl/kgsl-3d0/gpuclk',1e6,'MHz'),
+      '| 本任务可用 CPU',sorted(os.sched_getaffinity(0)), 'nice',os.getpriority(os.PRIO_PROCESS,0))
+print('整机近 10 秒资源等待占比 (PSI some)')
+for res in ['cpu','memory','io']:
+    m=re.search(r'^some avg10=([0-9.]+)',read('/proc/pressure/'+res))
+    print(f'  {res.upper()}:',m[1]+'%' if m else '—')
