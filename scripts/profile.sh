@@ -3,7 +3,7 @@ PROFILE=${PROFILE:-ct0}
 fragments=("$root/config/gki.fragment" "$root/config/$PROFILE.fragment")
 binder_ipc=0
 case "$PROFILE" in
-  ct0|ct2|ct3|ct4p|ct4u|ct2b|ct2v|ct2m|ct2i|ct2x|ct3p|ct3d|ct7ip|ct7l|ct7b|ct8f|ct8fp|ct8bp) ;;
+  ct0|ct2|ct3|ct4p|ct4u|ct2b|ct2v|ct2m|ct2i|ct2x|ct3p|ct3d|ct7ip|ct7l|ct7b|ct8f|ct8fp|ct8bp|ct9f|ct9e|ct9p|ct9bp) ;;
   ct5m|ct5s|ct6|ct6f|ct6fs|ct6nat|ct6xt|ct7|ct7s|ct7i|ct7si) binder_ipc=1;;
   ct1) binder_ipc=1; fragments+=("$root/config/containers.fragment");;
   *) echo 'Unknown build profile' >&2; exit 1;;
@@ -17,8 +17,17 @@ case "$PROFILE" in
   ct7ip|ct7i|ct7si) patches+=(patches/0003-ipvlan-l3s-choice.patch);;
 esac
 case "$PROFILE" in
-  ct8f|ct8fp) patches+=(patches/0004-bridge-family-choice.patch);;
+  ct8f|ct8fp|ct9f) patches+=(patches/0004-bridge-family-choice.patch);;
 esac
 case "$PROFILE" in
-  ct8fp|ct8bp) patches+=(patches/0005-bridge-pernet-table.patch);;
+  ct8fp|ct8bp|ct9f|ct9e|ct9p|ct9bp) patches+=(patches/0005-bridge-pernet-table.patch);;
+esac
+case "$PROFILE" in
+  ct9f|ct9bp) patches+=(patches/0006-bridge-table-unit.patch);;
+esac
+case "$PROFILE" in
+  ct9e|ct9p|ct9bp) patches+=(patches/0007-bridge-extension-order.patch);;
+esac
+case "$PROFILE" in
+  ct9p|ct9bp) patches+=(patches/0008-bridge-offset-prefix.patch);;
 esac

@@ -154,3 +154,16 @@ python3 tools/bridge_layout.py work/stock.btf dist/current/ct8bp/data/Image
 ### Kleaf Rust 标识复测
 
 `rustkleaf` 和 `rustp2` 使用相同的 p2 工具链、三组内核配置、同源模块检查及独立于网桥的并发通道。新增变量仅为 Android 通用构建规则中固定 crate 标识用的 `RUSTC_FORCE_RUSTC_VERSION=rustc-android`（`kernel/build` 的 `72896261a1612d43fc2fa4c7788fd3ecddbed8d3`，`kleaf/impl/kernel_env.bzl`）。不执行远程构建脚本。实际 rustc 版本必须保持不变，工具链记录额外列出该变量。原厂样本只做本地原名对照，既不改写产出的名称或 CRC，也不按相似名称放行。名称恢复后还要确认是 CRC 匹配还是显式冲突。
+
+### CT9：拆分桥过滤的剩余差异
+
+`bridgefix` 保持 CT8 的编译器，四项均编译模块。普通桥协议族与完整桥过滤不能混为一谈。
+
+| 组别 | 参照 | 唯一新增试验 |
+|---|---|---|
+| ct9f | ct8fp | `0006` 将 pernet 查询移到独立编译单元，检查原 core.o 所含的五个导出 |
+| ct9e | ct8bp | `0007` 让桥扩展编号追加在原扩展之后，不改变原有编号 |
+| ct9p | ct9e | `0008` 恢复原 skb_ext.offset 数组长度与 chunks 偏移，桥扩展的偏移单独保存在动态负载前缀中 |
+| ct9bp | ct9p | 再加 `0006`，检查与完整桥过滤的组合影响 |
+
+`0008` 只支持此配置，依赖 `0007`。额外使用一个 8 字节元数据块，计入 slab 申请、初始负载位置和写时复制长度，不从原有扩展槽位取空间。实际 slab 档位、热点路径和设备功耗影响未测。仅在 CT9P/CT9BP 对 `tools/bridge_layout.py` 指定 `--prefix`：仍要求原扩展编号 0、桥编号 1、内联数组长度 1、原头部偏移不变，额外的桥扩展依然报告差异。BTF 无法证明动态存储和网络转发的正确性。未修改模块检查、CRC 或早期配置；net_bridge、nf_queue_entry 和桥输入位仍需单独复查。这些构建不用于刷机。

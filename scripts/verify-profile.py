@@ -36,13 +36,19 @@ def check(profile, text):
     groups['ct7l'] = {'NET_L3_MASTER_DEV'}
     groups['ct8f'] = groups['ct8fp'] = {'NETFILTER_FAMILY_BRIDGE'}
     groups['ct8bp'] = groups['ct8f'] | groups['ct7b']
-    if profile.startswith('ct8'):
+    groups['ct9f'] = groups['ct8fp']
+    groups['ct9e'] = groups['ct9p'] = groups['ct9bp'] = groups['ct8bp']
+    if profile.startswith('ct9'):
+        if 'CONFIG_XFRM=y' not in text.splitlines():
+            raise ValueError(f'{profile}: missing XFRM')
+        all_keys.update({'NET_TC_SKB_EXT', 'MPTCP', 'MCTP_FLOWS'})
+    if profile.startswith(('ct8', 'ct9')):
         all_keys.update({'NETFILTER_FAMILY_BRIDGE', 'BRIDGE_NF_EBTABLES',
                          'NF_TABLES', 'NF_CONNTRACK_BRIDGE'})
         for key in ('BRIDGE', 'NETFILTER', 'SKB_EXTENSIONS', 'NET_NS', *groups[profile]):
             if f'CONFIG_{key}=y' not in text.splitlines():
                 raise ValueError(f'{profile}: expected built-in {key}')
-    if profile.startswith(('ct7', 'ct8')):
+    if profile.startswith(('ct7', 'ct8', 'ct9')):
         all_keys.update({'IPVLAN_L3S', 'NET_L3_MASTER_DEV'})
     wanted = groups[profile]
     enabled = {line[7:-2] for line in text.splitlines()

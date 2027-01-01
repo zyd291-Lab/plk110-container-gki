@@ -1,0 +1,72 @@
+diff --git a/net/netfilter/Makefile b/net/netfilter/Makefile
+--- a/net/netfilter/Makefile
++++ b/net/netfilter/Makefile
+@@ -22,6 +22,7 @@
+ endif
+ 
+ obj-$(CONFIG_NETFILTER) = netfilter.o
++obj-$(CONFIG_NETFILTER_FAMILY_BRIDGE) += nf_bridge_table.o
+ obj-$(CONFIG_NETFILTER_BPF_LINK) += nf_bpf_link.o
+ 
+ obj-$(CONFIG_NETFILTER_NETLINK) += nfnetlink.o
+diff --git a/net/netfilter/core.c b/net/netfilter/core.c
+--- a/net/netfilter/core.c
++++ b/net/netfilter/core.c
+@@ -23,7 +23,6 @@
+ #include <linux/mm.h>
+ #include <linux/rcupdate.h>
+ #include <net/net_namespace.h>
+-#include <net/netns/generic.h>
+ #include <net/netfilter/nf_queue.h>
+ #include <net/sock.h>
+ 
+@@ -38,16 +37,6 @@
+ #ifdef CONFIG_JUMP_LABEL
+ struct static_key nf_hooks_needed[NFPROTO_NUMPROTO][NF_MAX_HOOKS];
+ EXPORT_SYMBOL(nf_hooks_needed);
+-#endif
+-
+-#ifdef CONFIG_NETFILTER_FAMILY_BRIDGE
+-static unsigned int nf_bridge_table_id __read_mostly;
+-
+-struct nf_bridge_hook_table *nf_bridge_table(const struct net *net)
+-{
+-	return net_generic(net, nf_bridge_table_id);
+-}
+-EXPORT_SYMBOL_GPL(nf_bridge_table);
+ #endif
+ 
+ static DEFINE_MUTEX(nf_hook_mutex);
+diff --git a/net/netfilter/nf_bridge_table.c b/net/netfilter/nf_bridge_table.c
+new file mode 100644
+--- /dev/null
++++ b/net/netfilter/nf_bridge_table.c
+@@ -0,0 +1,14 @@
++// SPDX-License-Identifier: GPL-2.0
++/* Keep net_generic storage details private to the bridge table accessor. */
++#include <linux/netfilter.h>
++#include <net/netns/generic.h>
++
++#include "nf_internals.h"
++
++unsigned int nf_bridge_table_id __read_mostly;
++
++struct nf_bridge_hook_table *nf_bridge_table(const struct net *net)
++{
++	return net_generic(net, nf_bridge_table_id);
++}
++EXPORT_SYMBOL_GPL(nf_bridge_table);
+diff --git a/net/netfilter/nf_internals.h b/net/netfilter/nf_internals.h
+--- a/net/netfilter/nf_internals.h
++++ b/net/netfilter/nf_internals.h
+@@ -5,6 +5,10 @@
+ #include <linux/list.h>
+ #include <linux/skbuff.h>
+ #include <linux/netdevice.h>
++
++#ifdef CONFIG_NETFILTER_FAMILY_BRIDGE
++extern unsigned int nf_bridge_table_id;
++#endif
+ 
+ /* nf_conntrack_netlink.c: applied on tuple filters */
+ #define CTA_FILTER_F_CTA_IP_SRC			(1 << 0)

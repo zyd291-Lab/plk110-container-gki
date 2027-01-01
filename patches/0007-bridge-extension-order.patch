@@ -1,0 +1,36 @@
+diff --git a/include/linux/skbuff.h b/include/linux/skbuff.h
+--- a/include/linux/skbuff.h
++++ b/include/linux/skbuff.h
+@@ -4800,20 +4800,20 @@
+ 
+ #ifdef CONFIG_SKB_EXTENSIONS
+ enum skb_ext_id {
++#ifdef CONFIG_XFRM
++	SKB_EXT_SEC_PATH,
++#endif
++#if IS_ENABLED(CONFIG_NET_TC_SKB_EXT)
++	TC_SKB_EXT,
++#endif
++#if IS_ENABLED(CONFIG_MPTCP)
++	SKB_EXT_MPTCP,
++#endif
++#if IS_ENABLED(CONFIG_MCTP_FLOWS)
++	SKB_EXT_MCTP,
++#endif
+ #if IS_ENABLED(CONFIG_BRIDGE_NETFILTER)
+ 	SKB_EXT_BRIDGE_NF,
+-#endif
+-#ifdef CONFIG_XFRM
+-	SKB_EXT_SEC_PATH,
+-#endif
+-#if IS_ENABLED(CONFIG_NET_TC_SKB_EXT)
+-	TC_SKB_EXT,
+-#endif
+-#if IS_ENABLED(CONFIG_MPTCP)
+-	SKB_EXT_MPTCP,
+-#endif
+-#if IS_ENABLED(CONFIG_MCTP_FLOWS)
+-	SKB_EXT_MCTP,
+ #endif
+ 	SKB_EXT_NUM, /* must be last */
+ };

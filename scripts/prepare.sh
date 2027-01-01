@@ -38,7 +38,7 @@ for patch in "${patches[@]}"; do
   git -C common apply --whitespace=error "$root/$patch"
   (cd "$root" && sha256sum "$patch") >> ../dist/source.txt
 done
-if [[ $PROFILE == ct8fp || $PROFILE == ct8bp ]]; then
+if [[ $PROFILE == ct8fp || $PROFILE == ct8bp || $PROFILE == ct9* ]]; then
   if git -C common grep -nE '(\.|->)hooks_bridge([^[:alnum:]_]|$)' -- include net; then
     echo 'Stale embedded bridge hook lookup' >&2; exit 1
   else
