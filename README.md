@@ -1,8 +1,8 @@
-# 一加 15 PLK110 · GKI 兼容性实验（CT0 / CT1）
+# 一加 15 PLK110 · GKI 兼容性实验（CT0–CT6）
 
 **不可刷入。** 已知 CT1 与实机模块存在符号版本冲突。这里是针对 PLK110 开发的构建与验证工具，不是完整欧加内核，也不分发厂商驱动。编译成功不表示可以启动。
 
-手动构建默认 `ct0`：同一 GKI 工具链和 KMI 保护配置，不加容器片段或 Binder IPC 补丁，用于排查构建基线。`ct1` 才加入容器功能和对应补丁。两者各自保存编译缓存；不是原厂签名构建。用同一套实机模块离线比较两个版本，切勿将手机数据上传到公开 Actions。
+手动构建默认 `ct0`：同一 GKI 工具链和 KMI 保护配置，不加容器片段或 Binder IPC 补丁，用于排查构建基线。`ct1` 加入全部容器选项和对应补丁。两者各自保存编译缓存；不是原厂签名构建。用同一套实机模块离线比较两个版本，切勿将手机数据上传到公开 Actions。
 
 仅使用 GitHub 托管的 Ubuntu x64，浅拉源码时并行下载工具链并校验。仅缓存 ccache 编译对象（每个配置键约 1800M 上限），不缓存整个构建目录或签名密钥。首次运行没有热缓存；耗时看 Actions 步骤和摘要，缓存命中不代表链接、Rust 和 BTF 等阶段可以跳过。
 
@@ -52,3 +52,17 @@ ct-run native make -j4    # 原生策略，不提权
 ## 离线分析模块间依赖
 
 `python3 tools/providers.py collect < modules.tar > work/providers.tsv` 从 ARM64 ELF 导出表读取 `__crc_*` 对应的实际 32 位版本值。合并同一固件各分区的导出与导入表后运行 `python3 tools/providers.py check work/full.tsv work/providers.tsv dist/vmlinux.symvers`。先检查内核同名符号，缺失时再查模块提供方。有多个不同 CRC 时标记歧义。只计静态候选，不保证模块存在于实际启动的挂载视图、已按顺序加载、签名匹配或运行安全。返回 2 表示有冲突；3 表示未发现冲突但有未解析或歧义，不能当成通过。相同文件名可能分布在不同分区。设备数据只在本地 work/ 内分析，禁止上传到 CI。Rust 符号必须全名匹配，不得去掉 crate 标识后判为通过。
+
+## 第二轮：组合与拆分
+
+选择 `refine`，或指定单个配置。所有构建保留模块检查和既有安全机制。这里的 CT6 不是完整 Docker 配置，不含 SysV IPC 和新增 cgroup 控制器。
+
+| 配置 | 相对 CT0 的变化 |
+|---|---|
+| ct6 | PID_NS、USER_NS、POSIX_MQUEUE、IPC_NS 与 Binder 辅助补丁 |
+| ct6f | CT6 加 devtmpfs、tmpfs ACL/xattr、IPv6 NAT 及部分 xtables；不增加桥过滤、MACVLAN、IPVLAN、VXLAN |
+| ct2b | 仅桥过滤和 PHYSDEV 组（含自动选择的依赖） |
+| ct2v | 仅 MACVLAN、IPVLAN、VXLAN 组（含自动选择的依赖） |
+| ct3p、ct3d | 分别只增加 PIDs 或设备控制器 |
+
+对照 ct6f 与 ct6 时注意剩余网络及文件系统选项仍可能相互影响。所有结论以最终 kernel.config 为准。仅使用本地 `python3 tools/layout.py work/stock.btf dist/Image` 比较运行内核的原始 BTF 与 ARM64 Image 内嵌 BTF。比较双方可唯一识别的同名 struct 的大小、直接字段名、位偏移和位宽，不比较类型 ID、字段类型和未具名嵌套类型。关注列表变化返回 2，缺失返回 3；其他差异列出供人工检查。不能替代 CRC、签名、设备启动和运行测试。原厂 BTF、模块清单及各类本地报告不得提交。

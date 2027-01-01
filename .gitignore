@@ -9,3 +9,5 @@
 __pycache__/
 work/
 dist/
+*.btf
+*.tsv

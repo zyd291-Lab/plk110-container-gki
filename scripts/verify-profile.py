@@ -15,7 +15,12 @@ GROUPS = {
 def check(profile, text):
     groups = {key: set(value.split()) for key, value in GROUPS.items()}
     all_keys = set.union(*groups.values())
-    groups.update(ct0=set(), ct1=all_keys)
+    groups.update(ct0=set(), ct1=all_keys,
+                  ct2b={'BRIDGE_NETFILTER', 'NETFILTER_XT_MATCH_PHYSDEV'},
+                  ct2v={'MACVLAN', 'IPVLAN', 'VXLAN'},
+                  ct3p={'CGROUP_PIDS'}, ct3d={'CGROUP_DEVICE'})
+    groups['ct6'] = groups['ct4p'] | groups['ct4u'] | groups['ct5m']
+    groups['ct6f'] = groups['ct6'] | (groups['ct2'] - groups['ct2b'] - groups['ct2v'])
     wanted = groups[profile]
     enabled = {line[7:-2] for line in text.splitlines()
                if line.startswith('CONFIG_') and line.endswith(('=y', '=m'))}
