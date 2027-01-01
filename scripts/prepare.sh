@@ -29,7 +29,7 @@ grep -qx 'KMI_GENERATION=6' common/build.config.constants
 grep -qx 'CLANG_VERSION=r536225' common/build.config.constants
 printf '%s\n' "$repo" "$rev" "$tree" > ../dist/source.txt
 printf '%s\n' "$PROFILE" > ../dist/profile.txt
-if [[ $PROFILE == ct1 ]]; then
+if (( binder_ipc )); then
   patch=patches/0001-rust-binder-ipc.patch
   git -C common apply --check --whitespace=error "$root/$patch"
   git -C common apply --whitespace=error "$root/$patch"

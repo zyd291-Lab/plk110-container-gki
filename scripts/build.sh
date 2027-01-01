@@ -40,11 +40,7 @@ if [[ $1 == config ]]; then
   while IFS= read -r line; do
     if ! grep -Fqx "$line" out/.config; then echo "::error::Missing $line"; failed=1; fi
   done < <(grep -hE '^(CONFIG_|# CONFIG_)' "${fragments[@]}")
-  if [[ $PROFILE == ct0 ]]; then
-    if grep -Eq '^CONFIG_(SYSVIPC|IPC_NS|USER_NS|PID_NS|CGROUP_PIDS|CGROUP_DEVICE|BRIDGE_NETFILTER)=y' out/.config; then
-      echo 'Unexpected container options in control build'; exit 1
-    fi
-  fi
+  python3 "$root/scripts/verify-profile.py" "$PROFILE" out/.config
   exit "$failed"
 fi
 [[ $1 == image ]]
@@ -53,7 +49,7 @@ kmake Image > "$work/make.log" 2>&1 || { grep -E 'error:|Error [0-9]|ERROR:|not 
 cp out/vmlinux.symvers "$dist/"
 python3 "$root/tools/oplus.py" gki/aarch64/symbols/oplus out/vmlinux.symvers | tee "$dist/oplus-exports.txt"
 awk '$2=="module_layout" && $3=="vmlinux" {print $1, $2; ok=1} END{exit !ok}' out/vmlinux.symvers | tee "$dist/layout.txt"
-if [[ $PROFILE == ct1 ]]; then
+if (( binder_ipc )); then
   # Fail closed if a binderfs helper was trimmed or lost its GPL namespace.
   for sym in rust_binder_is_initial_ipc_ns rust_binder_put_ipc_ns; do
     awk -v sym="$sym" '$2 == sym && $3 == "vmlinux" && $4 == "EXPORT_SYMBOL_GPL" && $5 == "ANDROID_RUST_BINDER_IPC" {ok=1} END {exit !ok}' out/vmlinux.symvers || {

@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: 'ct0 对照组（不含 IPC 补丁） / ct1 容器实验'
+        description: 'ct0 基线 / ct1 全量 / split 六组独立实验 / 单项复测'
         type: choice
-        options: [ct0, ct1]
+        options: [ct0, ct1, ct2, ct3, ct4p, ct4u, ct5m, ct5s, split]
         default: ct0
         required: true
 permissions:
@@ -15,10 +15,15 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        profile: ${{ inputs.profile == 'split' && fromJSON('["ct2","ct3","ct4p","ct4u","ct5m","ct5s"]') || fromJSON(format('["{0}"]', inputs.profile)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 115
     env:
-      PROFILE: ${{ inputs.profile }}
+      PROFILE: ${{ matrix.profile }}
       CCACHE_DIR: ${{ github.workspace }}/work/ccache
       CCACHE_MAXSIZE: 1800M
       CCACHE_COMPRESSLEVEL: '1'
@@ -32,13 +37,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends ccache bc bison flex build-essential libssl-dev libelf-dev libdw-dev libzstd-dev zlib1g-dev libncurses-dev libcap-dev libunwind-dev liblz4-dev pahole lz4 unzip python3 rsync libxml2-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross
           echo "CPU=$(nproc) | profile=$PROFILE" | tee -a "$GITHUB_STEP_SUMMARY"
           df -h .
-      - name: 复用同一配置的 Clang 缓存
+      - name: 优先恢复本组缓存，否则以 CT0 缓存预热
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: work/ccache
-          key: plk110-v1-${{ runner.arch }}-${{ hashFiles('config/tools.sha256') }}-${{ inputs.profile }}-${{ hashFiles('config/*.fragment', 'patches/*', 'scripts/*') }}
+          key: plk110-v1-${{ runner.arch }}-${{ hashFiles('config/tools.sha256') }}-${{ matrix.profile }}-${{ hashFiles('config/*.fragment', 'patches/*', 'scripts/*') }}
           restore-keys: |
-            plk110-v1-${{ runner.arch }}-${{ hashFiles('config/tools.sha256') }}-${{ inputs.profile }}-
+            plk110-v1-${{ runner.arch }}-${{ hashFiles('config/tools.sha256') }}-${{ matrix.profile }}-
+            plk110-v1-${{ runner.arch }}-${{ hashFiles('config/tools.sha256') }}-ct0-
       - name: 核对社区源码和工具链
         run: |
           ccache -z
@@ -61,7 +67,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: plk110-${{ inputs.profile }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: plk110-${{ matrix.profile }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: dist/
           retention-days: 14
           compression-level: 1

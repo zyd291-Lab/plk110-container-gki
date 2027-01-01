@@ -1,0 +1,2 @@
+CONFIG_LOCALVERSION="-android16-6-plk110-ct4u-4k"
+CONFIG_USER_NS=y

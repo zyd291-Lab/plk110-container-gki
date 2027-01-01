@@ -2,7 +2,7 @@
 
 **不可刷入。** 已知 CT1 与实机模块存在符号版本冲突。这里是针对 PLK110 开发的构建与验证工具，不是完整欧加内核，也不分发厂商驱动。编译成功不表示可以启动。
 
-手动构建默认 `ct0`：同一 GKI 工具链和 KMI 保护配置，不加容器片段或 Binder IPC 补丁，用于排查构建基线。`ct1` 才加入容器功能和对应补丁。两者不共用编译缓存；不是原厂签名构建。用同一套实机模块离线比较两个版本，切勿将手机数据上传到公开 Actions。
+手动构建默认 `ct0`：同一 GKI 工具链和 KMI 保护配置，不加容器片段或 Binder IPC 补丁，用于排查构建基线。`ct1` 才加入容器功能和对应补丁。两者各自保存编译缓存；不是原厂签名构建。用同一套实机模块离线比较两个版本，切勿将手机数据上传到公开 Actions。
 
 仅使用 GitHub 托管的 Ubuntu x64，浅拉源码时并行下载工具链并校验。仅缓存 ccache 编译对象（每个配置键约 1800M 上限），不缓存整个构建目录或签名密钥。首次运行没有热缓存；耗时看 Actions 步骤和摘要，缓存命中不代表链接、Rust 和 BTF 等阶段可以跳过。
 
@@ -44,3 +44,7 @@ ct-run native make -j4    # 原生策略，不提权
 - [欧加 SM8850 社区工作流](https://github.com/cctv18/oppo_oplus_realme_sm8850/blob/bde7443b6c00b20c8867b57809f612b197d54646/.github/workflows/fastbuild_6.12.69_gki.yml) 不是一棵内核源码树。该版本有针对 SYSVIPC、Midas 和调度行为的额外改动，但默认版本标识不同。先对照未改容器的构建，不以修改版本字符串、忽略补丁失败或绕过模块校验来解决问题。
 
 实机数据仅保留在本地。除全量 `modabi.py check` 外，可用 `python3 tools/oplus.py work/common/gki/aarch64/symbols/oplus dist/vmlinux.symvers --device work/device.tsv` 单独查看欧加模块。退出 2 为明确冲突，3 为仍有未解析项或关键样本缺失。通过也不能证明可启动。`vendor_dlkm`、`system_dlkm` 的采样不保证包含所有早期加载的模块。
+
+## 分组定位 ABI 变化
+
+选择 `split` 并行构建六组，每组都从 CT0 基线出发，**不累加**。`ct2` 测网络与存储，`ct3` 测 PIDs 与设备控制器，`ct4p`、`ct4u` 分别测 PID 和 USER 命名空间。`ct5m` 测 POSIX 消息队列与 IPC_NS，`ct5s` 测 SYSVIPC 与 IPC_NS。后两组共享 CT1 的 Binder IPC 补丁。比较两组不能单独归因到 IPC_NS 或补丁。各组独立核对配置和导出，缺失项或混入其他组配置会中止。支持单独重跑。缓存键分组写入，首次可回退到 CT0 的 ccache 对象，由编译器标识、编译参数和输入内容决定是否复用，不复用内核构建目录。结果仅供离线诊断。
