@@ -48,3 +48,7 @@ ct-run native make -j4    # 原生策略，不提权
 ## 分组定位 ABI 变化
 
 选择 `split` 并行构建六组，每组都从 CT0 基线出发，**不累加**。`ct2` 测网络与存储，`ct3` 测 PIDs 与设备控制器，`ct4p`、`ct4u` 分别测 PID 和 USER 命名空间。`ct5m` 测 POSIX 消息队列与 IPC_NS，`ct5s` 测 SYSVIPC 与 IPC_NS。后两组共享 CT1 的 Binder IPC 补丁。比较两组不能单独归因到 IPC_NS 或补丁。各组独立核对配置和导出，缺失项或混入其他组配置会中止。支持单独重跑。缓存键分组写入，首次可回退到 CT0 的 ccache 对象，由编译器标识、编译参数和输入内容决定是否复用，不复用内核构建目录。结果仅供离线诊断。
+
+## 离线分析模块间依赖
+
+`python3 tools/providers.py collect < modules.tar > work/providers.tsv` 从 ARM64 ELF 导出表读取 `__crc_*` 对应的实际 32 位版本值。合并同一固件各分区的导出与导入表后运行 `python3 tools/providers.py check work/full.tsv work/providers.tsv dist/vmlinux.symvers`。先检查内核同名符号，缺失时再查模块提供方。有多个不同 CRC 时标记歧义。只计静态候选，不保证模块存在于实际启动的挂载视图、已按顺序加载、签名匹配或运行安全。返回 2 表示有冲突；3 表示未发现冲突但有未解析或歧义，不能当成通过。相同文件名可能分布在不同分区。设备数据只在本地 work/ 内分析，禁止上传到 CI。Rust 符号必须全名匹配，不得去掉 crate 标识后判为通过。
