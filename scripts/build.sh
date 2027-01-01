@@ -5,7 +5,10 @@ export PATH="$work/rust/bin:$work/build-tools/bin:$work/clang19/bin:$PATH"
 export LIBCLANG_PATH="$work/clang19/lib" RUSTC=rustc BINDGEN=bindgen
 export ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu-
 export LOCALVERSION='' KBUILD_GENDWARFKSYMS_STABLE=1 KBUILD_BUILD_USER=plk110 KBUILD_BUILD_HOST=github-actions
-export KCFLAGS="-fdebug-prefix-map=$work=. -fmacro-prefix-map=$work=. -ffile-prefix-map=$work=. -D__ANDROID_COMMON_KERNEL__"
+# Rust inline helpers pass KBUILD_CFLAGS to Clang for already-preprocessed LLVM IR.
+# Keep preprocessing-only flags out of that step; map both debug and macro paths.
+export KCFLAGS="-fdebug-prefix-map=$work=."
+export KCPPFLAGS="-fmacro-prefix-map=$work=. -D__ANDROID_COMMON_KERNEL__"
 cd "$work/common"
 kmake() { make -j"$(nproc)" O=out "$@"; }
 if [[ $1 == config ]]; then
