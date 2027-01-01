@@ -18,6 +18,10 @@ tree=b34ba95b87be27e889c4e90818ed9b638347f226
   for pid in "${pids[@]}"; do wait "$pid"; done
 ) &
 downloads=$!
+if [[ ${RUST_PACK:-legacy} == p2 ]]; then
+  bash "$root/scripts/rust-p2.sh" &
+  p2_download=$!
+fi
 git init -q common
 for repo in cctv18/android_gki_kernel_common TheGreatEclipse/android_kernel_spinel; do
   if git -C common fetch -q --no-tags --depth=1 "https://github.com/$repo.git" "$rev"; then break; fi
@@ -34,6 +38,10 @@ for patch in "${patches[@]}"; do
   git -C common apply --whitespace=error "$root/$patch"
   (cd "$root" && sha256sum "$patch") >> ../dist/source.txt
 done
+if [[ ${RUST_PACK:-legacy} == p2 ]]; then
+  grep -Fxq 'RUSTC_VERSION=1.82.0.p2' common/build.config.constants
+  wait "$p2_download"
+fi
 wait "$downloads"
 sha256sum -c "$root/config/tools.sha256"
 unzip -q clang-r536225.zip -d clang19

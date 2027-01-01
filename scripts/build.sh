@@ -4,6 +4,17 @@ root=$(pwd); dist=$root/dist; work=$root/work
 source scripts/profile.sh
 [[ $(cat "$dist/profile.txt") == "$PROFILE" ]]
 export PATH="$work/rust/bin:$work/build-tools/bin:$work/clang19/bin:$PATH"
+case ${RUST_PACK:-legacy} in
+  legacy) ;;
+  p2)
+    rust_p2="$work/rust-p2/linux-x86/1.82.0.p2"
+    export PATH="$rust_p2/bin:$PATH"
+    [[ $(command -v rustc) == "$rust_p2/bin/rustc" ]]
+    [[ $(rustc --print sysroot) == "$rust_p2" ]]
+    [[ $(rustc -V) == *'(Android Rust Toolchain version linux-glibc-15545352)' ]]
+    ;;
+  *) echo 'Unknown Rust toolchain' >&2; exit 1;;
+esac
 export LIBCLANG_PATH="$work/clang19/lib" RUSTC=rustc BINDGEN=bindgen
 export ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu-
 export LOCALVERSION='' KBUILD_GENDWARFKSYMS_STABLE=1 KBUILD_BUILD_USER=plk110 KBUILD_BUILD_HOST=github-actions
@@ -24,6 +35,10 @@ kmake() { make "${args[@]}" "$@"; }
 if [[ $1 == config ]]; then
   { clang --version; ld.lld --version; rustc -V; bindgen --version; pahole --version; } | tee "$dist/toolchain.txt"
   grep -q 'r536225' "$dist/toolchain.txt"; grep -q 'rustc 1.82' "$dist/toolchain.txt"
+  if [[ ${RUST_PACK:-legacy} == p2 ]]; then
+    cat "$work/rust-p2.txt" | tee -a "$dist/toolchain.txt"
+    grep -Fxq 'bindgen 0.69.5' "$dist/toolchain.txt"
+  fi
   kmake rustavailable
   kmake gki_defconfig
   cp out/.config "$dist/base.config"
@@ -33,6 +48,9 @@ if [[ $1 == config ]]; then
   kmake syncconfig
   kmake prepare
   cp out/.config "$dist/kernel.config"
+  if [[ ${RUST_PACK:-legacy} == p2 ]]; then
+    grep -Fxq "CONFIG_RUSTC_VERSION_TEXT=\"$(rustc -V)\"" out/.config
+  fi
   scripts/diffconfig "$dist/base.config" out/.config | tee "$dist/changes.txt"
   kmake -s kernelrelease | tee "$dist/release.txt"
   grep -Fqx "6.12.69-android16-6-plk110-$PROFILE-4k" "$dist/release.txt"

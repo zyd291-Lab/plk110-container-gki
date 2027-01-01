@@ -121,3 +121,9 @@ python3 -m unittest discover -s tests
 `bindercheck` 手动并行复测 `ct0`、`ct7i`、`ct7si`。先构建 Image，再用该目录编译模块，并比较 `.config`、Image 及完整 `vmlinux.symvers`，有变化即停止。`tools/binder_versions.py` 检查同一构建中实际生成的 `rust_binder.ko` 的版本表，逐个核对原始符号名及 CRC。额外的小型 `binder-...` 产物只含 CI 生成的版本清单和元数据，不含 `.ko`、签名密钥或设备样本。不得用该结果替代手机原厂 Binder 模块的检查。没有改写模块、符号或系统启动列表。
 
 CT7S / CT7SI 的 BTF 检查另沿类型引用核对两处匿名联合、真实字段、内层指针及链表，不依赖 BTF 编号。原有 `task_struct` 仍如实报告为变化；这不是所有嵌套类型的完整 ABI 比较。
+
+### Rust 工具链单因素复测
+
+`rustp2` 使用 `bindercheck` 的三个原配置、同一社区源码和补丁。只替换 Rust 编译器及配套宿主库、Rust 库源码；保留原来的 Clang、bindgen 与正常模块检查。按社区源码 `build.config.constants` 的 `1.82.0.p2`，在 `scripts/rust-p2.sh` 固定 AOSP 编译工具的提交和子树，核对实际 rustc、sysroot 与合并后的配置，失败不回退。工具链来源单独记在 `toolchain.txt`。内核源码不切换到 OEM 仓库。实验组只读恢复 C 编译缓存。
+
+在本地先比较同配置两轮的源码、配置差异和实际导入，再和原厂模块做精确名称、CRC 对照。构建号相同、同源检查通过或未解析项减少，都不代表与原厂模块兼容；特别要复核原来无法匹配的名称是否转成明确 CRC 冲突。
