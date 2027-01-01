@@ -66,3 +66,18 @@ ct-run native make -j4    # 原生策略，不提权
 | ct3p、ct3d | 分别只增加 PIDs 或设备控制器 |
 
 对照 ct6f 与 ct6 时注意剩余网络及文件系统选项仍可能相互影响。所有结论以最终 kernel.config 为准。仅使用本地 `python3 tools/layout.py work/stock.btf dist/Image` 比较运行内核的原始 BTF 与 ARM64 Image 内嵌 BTF。比较双方可唯一识别的同名 struct 的大小、直接字段名、位偏移和位宽，不比较类型 ID、字段类型和未具名嵌套类型。关注列表变化返回 2，缺失返回 3；其他差异列出供人工检查。不能替代 CRC、签名、设备启动和运行测试。原厂 BTF、模块清单及各类本地报告不得提交。
+
+### 第三轮：虚拟网卡和 CT6F 增量分解
+
+手动选择 `isolate`，单独使用 `plk110-kmi6-isolate` 并发组，可与 `refine` 同时运行。其余批次与单项复测沿用原并发组。每批最多六个并发任务，实际启动取决于可用运行器。两批均不主动取消运行中的任务。
+
+| 配置 | 对照 | 单独加入的功能 |
+|---|---|---|
+| ct2m | CT0 | MACVLAN |
+| ct2i | CT0 | IPVLAN，另查自动选中的 NET_L3_MASTER_DEV 和 IPVLAN_L3S |
+| ct2x | CT0 | VXLAN |
+| ct6fs | CT6 | devtmpfs、tmpfs xattr 和 POSIX ACL |
+| ct6nat | CT6 | IPv6 NAT 与 MASQUERADE |
+| ct6xt | CT6 | xtables ADDRTYPE、CGROUP 匹配及 CHECKSUM 目标 |
+
+前三组与 CT2V、后三组与 CT6F 对读。以 `kernel.config` 和 `changes.txt` 核实自动依赖；单项没有冲突不代表组合也没有冲突。xtables 的 CGROUP 匹配不等同于新增 cgroup 控制器。

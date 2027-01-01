@@ -3,15 +3,15 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: 'ct0 基线 / split 初筛 / refine 二轮分解及 CT6 / 单项复测'
+        description: 'ct0 基线 / split 初筛 / refine 二轮分解及 CT6 / isolate 三轮拆分 / 单项复测'
         type: choice
-        options: [ct0, ct1, ct2, ct3, ct4p, ct4u, ct5m, ct5s, split, ct2b, ct2v, ct3p, ct3d, ct6, ct6f, refine]
+        options: [ct0, ct1, ct2, ct3, ct4p, ct4u, ct5m, ct5s, split, ct2b, ct2v, ct3p, ct3d, ct6, ct6f, refine, ct2m, ct2i, ct2x, ct6fs, ct6nat, ct6xt, isolate]
         default: ct0
         required: true
 permissions:
   contents: read
 concurrency:
-  group: plk110-kmi6
+  group: ${{ inputs.profile == 'isolate' && 'plk110-kmi6-isolate' || 'plk110-kmi6' }}
   cancel-in-progress: false
 jobs:
   build:
@@ -19,7 +19,11 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        profile: ${{ inputs.profile == 'split' && fromJSON('["ct2","ct3","ct4p","ct4u","ct5m","ct5s"]') || inputs.profile == 'refine' && fromJSON('["ct6","ct6f","ct2b","ct2v","ct3p","ct3d"]') || fromJSON(format('["{0}"]', inputs.profile)) }}
+        profile: >-
+          ${{ inputs.profile == 'split' && fromJSON('["ct2","ct3","ct4p","ct4u","ct5m","ct5s"]')
+              || inputs.profile == 'refine' && fromJSON('["ct6","ct6f","ct2b","ct2v","ct3p","ct3d"]')
+              || inputs.profile == 'isolate' && fromJSON('["ct2m","ct2i","ct2x","ct6fs","ct6nat","ct6xt"]')
+              || fromJSON(format('["{0}"]', inputs.profile)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 115
     env:

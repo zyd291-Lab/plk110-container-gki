@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 GROUPS = {
-    'ct2': 'DEVTMPFS TMPFS_POSIX_ACL TMPFS_XATTR BRIDGE_NETFILTER MACVLAN IPVLAN VXLAN IP6_NF_NAT NETFILTER_XT_MATCH_ADDRTYPE NETFILTER_XT_MATCH_CGROUP NETFILTER_XT_MATCH_PHYSDEV NETFILTER_XT_TARGET_CHECKSUM',
+    'ct2': 'DEVTMPFS TMPFS_POSIX_ACL TMPFS_XATTR BRIDGE_NETFILTER MACVLAN IPVLAN VXLAN IP6_NF_NAT IP6_NF_TARGET_MASQUERADE NETFILTER_XT_MATCH_ADDRTYPE NETFILTER_XT_MATCH_CGROUP NETFILTER_XT_MATCH_PHYSDEV NETFILTER_XT_TARGET_CHECKSUM',
     'ct3': 'CGROUP_PIDS CGROUP_DEVICE',
     'ct4p': 'PID_NS',
     'ct4u': 'USER_NS',
@@ -21,6 +21,12 @@ def check(profile, text):
                   ct3p={'CGROUP_PIDS'}, ct3d={'CGROUP_DEVICE'})
     groups['ct6'] = groups['ct4p'] | groups['ct4u'] | groups['ct5m']
     groups['ct6f'] = groups['ct6'] | (groups['ct2'] - groups['ct2b'] - groups['ct2v'])
+    groups['ct2m'] = {'MACVLAN'}
+    groups['ct2i'] = {'IPVLAN'}
+    groups['ct2x'] = {'VXLAN'}
+    groups['ct6fs'] = groups['ct6'] | {'DEVTMPFS', 'TMPFS_XATTR', 'TMPFS_POSIX_ACL'}
+    groups['ct6nat'] = groups['ct6'] | {'IP6_NF_NAT', 'IP6_NF_TARGET_MASQUERADE'}
+    groups['ct6xt'] = groups['ct6'] | {'NETFILTER_XT_MATCH_ADDRTYPE', 'NETFILTER_XT_MATCH_CGROUP', 'NETFILTER_XT_TARGET_CHECKSUM'}
     wanted = groups[profile]
     enabled = {line[7:-2] for line in text.splitlines()
                if line.startswith('CONFIG_') and line.endswith(('=y', '=m'))}
