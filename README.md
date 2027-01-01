@@ -34,3 +34,13 @@ ct-run native make -j4    # 原生策略，不提权
 ## IPC 命名空间与 Rust Binder
 
 `patches/0001-rust-binder-ipc.patch` 针对锁定的 6.12.69 提交。在 `CONFIG_IPC_NS=y` 和 Rust Binder 模块并存时，原版 rust_binderfs 依赖未导出的 `init_ipc_ns` 和 `put_ipc_ns`。补丁在 Binder 内置部分提供初始命名空间判断及引用释放两个接口，并在 `ANDROID_RUST_BINDER_IPC` 符号命名空间中 GPL 导出，模块显式导入。不把全局命名空间对象或原始函数加入公共导出，不修改 Binder 的设备保留策略、引用获取与释放时机。保留 MODPOST，构建后检查两个导出是否存在。符号命名空间是依赖声明，不是模块访问控制。此补丁针对本次源码构建，不替换手机自带的模块。
+
+## 为什么不是直接拿「一加专版」刷机
+
+目标为 **PLK110 / SM8850 / 6.12.69 / android16 KMI 6 / 4K**。区分 GKI、设备驱动和打包工作流：
+
+- 锁定社区 GKI `5fd39602326e`，并核对该版本的 [OPlus 符号清单](https://github.com/cctv18/android_gki_kernel_common/blob/5fd39602326ec050bf53ae07528e1fe1ecefb531/gki/aarch64/symbols/oplus)。编译结束时 `tools/oplus.py` 检查 672 个名字是否由 vmlinux 导出以及 module_layout 是否存在。名字齐全不等于类型布局、CRC 或签名兼容。
+- 社区 [一加 15 专用 common 树](https://github.com/cctv18/android_kernel_common_oneplus_sm8850/tree/1fdec1073c8fa24282dcbe8395593759c2ce0d17) 为 6.12.23 / KMI 5，不适合作为本机基线。对应 [欧加 CPU 调度模块树](https://github.com/cctv18/android_kernel_modules_and_devicetree_oneplus_sm8850/tree/067e43edbfe09d98df23286ca2a6c6df1b8caa77/vendor/oplus/kernel/cpu/sched) 提供 sched_assist、frame_boost 等实现的参考，不能证明与当前固件的二进制一致。本项目不从其他版本拼接驱动。
+- [欧加 SM8850 社区工作流](https://github.com/cctv18/oppo_oplus_realme_sm8850/blob/bde7443b6c00b20c8867b57809f612b197d54646/.github/workflows/fastbuild_6.12.69_gki.yml) 不是一棵内核源码树。该版本有针对 SYSVIPC、Midas 和调度行为的额外改动，但默认版本标识不同。先对照未改容器的构建，不以修改版本字符串、忽略补丁失败或绕过模块校验来解决问题。
+
+实机数据仅保留在本地。除全量 `modabi.py check` 外，可用 `python3 tools/oplus.py work/common/gki/aarch64/symbols/oplus dist/vmlinux.symvers --device work/device.tsv` 单独查看欧加模块。退出 2 为明确冲突，3 为仍有未解析项或关键样本缺失。通过也不能证明可启动。`vendor_dlkm`、`system_dlkm` 的采样不保证包含所有早期加载的模块。

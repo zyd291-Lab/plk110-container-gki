@@ -49,7 +49,7 @@ jobs:
         run: |
           bash scripts/build.sh image
           echo "Image stage: ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
-          cat dist/layout.txt >> "$GITHUB_STEP_SUMMARY"
+          cat dist/layout.txt dist/oplus-exports.txt >> "$GITHUB_STEP_SUMMARY"
       - name: 保存诊断信息
         if: always()
         run: |

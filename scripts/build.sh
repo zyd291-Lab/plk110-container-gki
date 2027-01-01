@@ -51,6 +51,7 @@ fi
 df -h .
 kmake Image > "$work/make.log" 2>&1 || { grep -E 'error:|Error [0-9]|ERROR:|not found' "$work/make.log" |tail -40 || :; tail -55 "$work/make.log"; exit 1; }
 cp out/vmlinux.symvers "$dist/"
+python3 "$root/tools/oplus.py" gki/aarch64/symbols/oplus out/vmlinux.symvers | tee "$dist/oplus-exports.txt"
 awk '$2=="module_layout" && $3=="vmlinux" {print $1, $2; ok=1} END{exit !ok}' out/vmlinux.symvers | tee "$dist/layout.txt"
 if [[ $PROFILE == ct1 ]]; then
   # Fail closed if a binderfs helper was trimmed or lost its GPL namespace.
