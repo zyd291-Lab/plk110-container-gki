@@ -160,6 +160,61 @@ static int cgroups(void)
     return 0;
 }
 
+static int read_count(const char *path, long expected)
+{
+    FILE *f = fopen(path, "r");
+    long n = -1;
+    CHECK(f && fscanf(f, "%ld", &n) == 1);
+    fclose(f);
+    CHECK(n == expected);
+    return 0;
+}
+
+static int pids_limits(void)
+{
+    CHECK(!unshare(CLONE_NEWNS));
+    CHECK(!mount("none", "/cg", "cgroup2", 0, NULL));
+    CHECK(!put("/cg/cgroup.subtree_control", "+pids\n"));
+    for (int i = 0; i < 8; i++) {
+        CHECK(!mkdir("/cg/parent", 0700));
+        CHECK(!put("/cg/parent/cgroup.subtree_control", "+pids\n"));
+        CHECK(!mkdir("/cg/parent/leaf", 0700));
+        CHECK(!put("/cg/parent/pids.max", "1\n"));
+        CHECK(!put("/cg/parent/leaf/pids.max", "3\n"));
+        CHECK(!put("/cg/parent/leaf/cgroup.procs", "0\n"));
+        CHECK(!read_count("/cg/parent/pids.current", 1));
+        CHECK(!read_count("/cg/parent/leaf/pids.current", 1));
+        pid_t denied = fork();
+        if (!denied)
+            _exit(99);
+        CHECK(denied < 0 && errno == EAGAIN);
+        CHECK(!put("/cg/parent/pids.max", "2\n"));
+        int pipefd[2];
+        CHECK(!pipe(pipefd));
+        pid_t allowed = fork();
+        if (!allowed) {
+            close(pipefd[1]);
+            char c;
+            _exit(read(pipefd[0], &c, 1) == 1 ? 0 : 1);
+        }
+        CHECK(allowed > 0);
+        close(pipefd[0]);
+        CHECK(!read_count("/cg/parent/leaf/pids.current", 2));
+        CHECK(!read_count("/cg/parent/pids.current", 2));
+        CHECK(write(pipefd[1], "x", 1) == 1);
+        close(pipefd[1]);
+        CHECK(child_ok(allowed));
+        CHECK(!read_count("/cg/parent/pids.current", 1));
+        CHECK(!put("/cg/cgroup.procs", "0\n"));
+        CHECK(!read_count("/cg/parent/pids.current", 0));
+        CHECK(!rmdir("/cg/parent/leaf") && !rmdir("/cg/parent"));
+    }
+    CHECK(!put("/cg/cgroup.subtree_control", "-pids\n"));
+    CHECK(!umount("/cg"));
+    puts("PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16");
+    return 0;
+}
+
 static int network(void)
 {
     return bridge_test(bridge, physdev);
@@ -187,7 +242,7 @@ int main(void)
         return 1;
     }
     container = strcmp(PROFILE, "ct10b") != 0;
-    bridge = strcmp(PROFILE, "ct7i") != 0;
+    bridge = !strncmp(PROFILE, "ct10", 4) || !strcmp(PROFILE, "ct11bp");
     physdev = !strcmp(PROFILE, "ct10ip");
     if (container) {
         test("userns-map", user_mapping);
@@ -197,6 +252,8 @@ int main(void)
         test("tmpfs-overlay-xattr", storage);
     }
     test("cgroup2", cgroups);
+    if (!strncmp(PROFILE, "ct11", 4))
+        test("pids-limits", pids_limits);
     test("isolated-bridge", network);
     printf("PLK_DONE %s failures=%d\n", PROFILE, failures);
     sync();

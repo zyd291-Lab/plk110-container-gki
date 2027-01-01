@@ -3,15 +3,15 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: 'ct0 基线 / split 初筛 / refine 二轮分解及 CT6 / isolate 三轮拆分 / combine CT7 合并 / probe 网络对照 / bindercheck 同源模块 / rustp2 工具链 / rustkleaf 稳定标识 / bridgecheck 桥过滤拆分 / bridgefix 分离扩展 / integrate 合并验证'
+        description: 'ct0 基线 / split 初筛 / refine 二轮分解及 CT6 / isolate 三轮拆分 / combine CT7 合并 / probe 网络对照 / bindercheck 同源模块 / rustp2 工具链 / rustkleaf 稳定标识 / bridgecheck 桥过滤拆分 / bridgefix 分离扩展 / integrate 合并 / pidscheck PIDS 对照'
         type: choice
-        options: [ct0, ct1, ct2, ct3, ct4p, ct4u, ct5m, ct5s, split, ct2b, ct2v, ct3p, ct3d, ct6, ct6f, refine, ct2m, ct2i, ct2x, ct6fs, ct6nat, ct6xt, isolate, ct7, ct7s, ct7i, ct7si, ct7ip, ct7l, ct7b, combine, probe, bindercheck, rustp2, rustkleaf, ct8f, ct8fp, ct8bp, bridgecheck, ct9f, ct9e, ct9p, ct9bp, bridgefix, ct10b, ct10i, ct10ip, integrate]
+        options: [ct0, ct1, ct2, ct3, ct4p, ct4u, ct5m, ct5s, split, ct2b, ct2v, ct3p, ct3d, ct6, ct6f, refine, ct2m, ct2i, ct2x, ct6fs, ct6nat, ct6xt, isolate, ct7, ct7s, ct7i, ct7si, ct7ip, ct7l, ct7b, combine, probe, bindercheck, rustp2, rustkleaf, ct8f, ct8fp, ct8bp, bridgecheck, ct9f, ct9e, ct9p, ct9bp, bridgefix, ct10b, ct10i, ct10ip, integrate, ct11r, ct11p, ct11bp, pidscheck]
         default: ct0
         required: true
 permissions:
   contents: read
 concurrency:
-  group: ${{ inputs.profile == 'integrate' && 'plk110-kmi6-integrate' || (inputs.profile == 'bridgecheck' || inputs.profile == 'bridgefix') && 'plk110-kmi6-bridgecheck' || (inputs.profile == 'rustp2' || inputs.profile == 'rustkleaf') && 'plk110-kmi6-rustp2' || inputs.profile == 'probe' && 'plk110-kmi6-probe' || inputs.profile == 'isolate' && 'plk110-kmi6-isolate' || 'plk110-kmi6' }}
+  group: ${{ inputs.profile == 'pidscheck' && 'plk110-kmi6-pids' || inputs.profile == 'integrate' && 'plk110-kmi6-integrate' || (inputs.profile == 'bridgecheck' || inputs.profile == 'bridgefix') && 'plk110-kmi6-bridgecheck' || (inputs.profile == 'rustp2' || inputs.profile == 'rustkleaf') && 'plk110-kmi6-rustp2' || inputs.profile == 'probe' && 'plk110-kmi6-probe' || inputs.profile == 'isolate' && 'plk110-kmi6-isolate' || 'plk110-kmi6' }}
   cancel-in-progress: false
 jobs:
   build:
@@ -25,6 +25,7 @@ jobs:
               || inputs.profile == 'isolate' && fromJSON('["ct2m","ct2i","ct2x","ct6fs","ct6nat","ct6xt"]')
               || inputs.profile == 'combine' && fromJSON('["ct7","ct7s","ct7i","ct7si"]')
               || inputs.profile == 'probe' && fromJSON('["ct7ip","ct7l","ct7b"]')
+              || inputs.profile == 'pidscheck' && fromJSON('["ct11r","ct11p","ct11bp"]')
               || inputs.profile == 'integrate' && fromJSON('["ct10b","ct10i","ct10ip"]')
               || inputs.profile == 'bridgefix' && fromJSON('["ct9f","ct9e","ct9p","ct9bp"]')
               || inputs.profile == 'bridgecheck' && fromJSON('["ct8f","ct8fp","ct8bp"]')
@@ -34,8 +35,8 @@ jobs:
     timeout-minutes: 115
     env:
       PROFILE: ${{ matrix.profile }}
-      RUST_PACK: ${{ (inputs.profile == 'rustp2' || inputs.profile == 'rustkleaf' || startsWith(matrix.profile, 'ct10')) && 'p2' || 'legacy' }}
-      RUST_ID_MODE: ${{ (inputs.profile == 'rustkleaf' || startsWith(matrix.profile, 'ct10')) && 'kleaf' || 'native' }}
+      RUST_PACK: ${{ (inputs.profile == 'rustp2' || inputs.profile == 'rustkleaf' || startsWith(matrix.profile, 'ct10') || startsWith(matrix.profile, 'ct11')) && 'p2' || 'legacy' }}
+      RUST_ID_MODE: ${{ (inputs.profile == 'rustkleaf' || startsWith(matrix.profile, 'ct10') || startsWith(matrix.profile, 'ct11')) && 'kleaf' || 'native' }}
       CCACHE_DIR: ${{ github.workspace }}/work/ccache
       CCACHE_MAXSIZE: 1800M
       CCACHE_COMPRESSLEVEL: '1'
@@ -50,7 +51,7 @@ jobs:
           echo "CPU=$(nproc) | profile=$PROFILE" | tee -a "$GITHUB_STEP_SUMMARY"
           df -h .
       - name: 实验组只读预热，避免挤掉对照组
-        if: startsWith(matrix.profile, 'ct7') || startsWith(matrix.profile, 'ct8') || startsWith(matrix.profile, 'ct9') || startsWith(matrix.profile, 'ct10') || inputs.profile == 'rustp2' || inputs.profile == 'rustkleaf'
+        if: startsWith(matrix.profile, 'ct7') || startsWith(matrix.profile, 'ct8') || startsWith(matrix.profile, 'ct9') || startsWith(matrix.profile, 'ct10') || startsWith(matrix.profile, 'ct11') || inputs.profile == 'rustp2' || inputs.profile == 'rustkleaf'
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: work/ccache
@@ -59,7 +60,7 @@ jobs:
             plk110-v1-${{ runner.arch }}-${{ hashFiles('config/tools.sha256') }}-${{ (startsWith(matrix.profile, 'ct8') || startsWith(matrix.profile, 'ct9') || matrix.profile == 'ct10b' || matrix.profile == 'ct0' || matrix.profile == 'ct7b' || matrix.profile == 'ct7l' || matrix.profile == 'ct7ip') && 'ct0' || 'ct6f' }}-
             plk110-v1-${{ runner.arch }}-${{ hashFiles('config/tools.sha256') }}-ct0-
       - name: 优先恢复本组缓存，否则以 CT0 缓存预热
-        if: ${{ !startsWith(matrix.profile, 'ct7') && !startsWith(matrix.profile, 'ct8') && !startsWith(matrix.profile, 'ct9') && !startsWith(matrix.profile, 'ct10') && inputs.profile != 'rustp2' && inputs.profile != 'rustkleaf' }}
+        if: ${{ !startsWith(matrix.profile, 'ct7') && !startsWith(matrix.profile, 'ct8') && !startsWith(matrix.profile, 'ct9') && !startsWith(matrix.profile, 'ct10') && !startsWith(matrix.profile, 'ct11') && inputs.profile != 'rustp2' && inputs.profile != 'rustkleaf' }}
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: work/ccache
@@ -79,7 +80,7 @@ jobs:
           echo "Image stage: ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
           cat dist/layout.txt dist/oplus-exports.txt >> "$GITHUB_STEP_SUMMARY"
       - name: 核对同源 Rust Binder 模块的实际导入
-        if: inputs.profile == 'bindercheck' || inputs.profile == 'rustp2' || inputs.profile == 'rustkleaf' || startsWith(matrix.profile, 'ct8') || startsWith(matrix.profile, 'ct9') || startsWith(matrix.profile, 'ct10')
+        if: inputs.profile == 'bindercheck' || inputs.profile == 'rustp2' || inputs.profile == 'rustkleaf' || startsWith(matrix.profile, 'ct8') || startsWith(matrix.profile, 'ct9') || startsWith(matrix.profile, 'ct10') || startsWith(matrix.profile, 'ct11')
         run: |
           bash scripts/build.sh binder
           cat binder-report/binder-result.txt >> "$GITHUB_STEP_SUMMARY"
@@ -89,7 +90,7 @@ jobs:
           set -eo pipefail
           python3 tools/merge_guard.py binder-report dist/Image | tee -a "$GITHUB_STEP_SUMMARY"
       - name: 仅上传同源接口清单，不含模块或签名材料
-        if: always() && (inputs.profile == 'bindercheck' || inputs.profile == 'rustp2' || inputs.profile == 'rustkleaf' || startsWith(matrix.profile, 'ct8') || startsWith(matrix.profile, 'ct9') || startsWith(matrix.profile, 'ct10'))
+        if: always() && (inputs.profile == 'bindercheck' || inputs.profile == 'rustp2' || inputs.profile == 'rustkleaf' || startsWith(matrix.profile, 'ct8') || startsWith(matrix.profile, 'ct9') || startsWith(matrix.profile, 'ct10') || startsWith(matrix.profile, 'ct11'))
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: binder-${{ matrix.profile }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -100,6 +101,19 @@ jobs:
             binder-report/SHA256SUMS
           retention-days: 14
           if-no-files-found: warn
+      - name: 核对 PIDS 编号、五个原数组和公开版导出
+        id: pids_layout
+        if: startsWith(matrix.profile, 'ct11')
+        run: |
+          set -eo pipefail
+          python3 tools/pids_guard.py binder-report dist/Image | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: 在隔离来宾对照 PIDS 层级限制、迁移和回收
+        if: ${{ !cancelled() && startsWith(matrix.profile, 'ct11') && (steps.pids_layout.outcome == 'success' || steps.pids_layout.outcome == 'failure') }}
+        run: |
+          set -eo pipefail
+          sudo apt-get install -y --no-install-recommends qemu-system-arm cpio
+          cp dist/Image "$RUNNER_TEMP/Image"
+          bash vm/run.sh | tee -a "$GITHUB_STEP_SUMMARY"
       - name: 保存诊断信息
         if: always()
         run: |

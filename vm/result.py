@@ -5,11 +5,15 @@ import sys
 
 
 def validate(profile, text, status):
-    if profile not in ('ct7i', 'ct10b', 'ct10i', 'ct10ip'):
+    if profile not in ('ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp'):
         raise ValueError('unexpected profile')
     expected = ['cgroup2', 'isolated-bridge']
     if profile != 'ct10b':
         expected[:0] = ['userns-map', 'pidns-proc', 'posix-ipc', 'binderfs-lifecycle', 'tmpfs-overlay-xattr']
+    if profile.startswith('ct11'):
+        expected.insert(-1, 'pids-limits')
+        if text.splitlines().count('PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16') != 1:
+            raise ValueError('missing PIDS accounting evidence')
     markers = [s for s in text.splitlines() if s.startswith('PLK_')]
     for s in markers:
         print(s[:300])
@@ -21,7 +25,7 @@ def validate(profile, text, status):
         raise ValueError('guest tests failed, missing or duplicated')
     net = re.findall(r'^PLK_NET cycle=(\d+) udp=32 forwarded=(\d+) physdev_registered=(\d+)$', text, re.M)
     if len(net) != 4 or any(int(n) != i or int(p) != (profile == 'ct10ip') or
-                            (int(f) != 0 if profile == 'ct7i' else int(f) < 32)
+                            (int(f) != 0 if profile in ('ct7i', 'ct11r', 'ct11p') else int(f) < 32)
                             for i, (n, f, p) in enumerate(net)):
         raise ValueError('bridge control/counters failed')
     if markers[-1] != f'PLK_DONE {profile} failures=0':

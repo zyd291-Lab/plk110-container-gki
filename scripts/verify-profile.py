@@ -41,17 +41,28 @@ def check(profile, text):
     groups['ct10b'] = groups['ct9bp']
     groups['ct10i'] = groups['ct7i'] | groups['ct10b']
     groups['ct10ip'] = groups['ct10i'] | {'NETFILTER_XT_MATCH_PHYSDEV'}
-    if profile.startswith(('ct9', 'ct10')):
+    groups['ct11r'] = groups['ct11p'] = groups['ct7i'] | {'CGROUP_PIDS'}
+    groups['ct11bp'] = groups['ct10i'] | {'CGROUP_PIDS'}
+    if profile.startswith('ct11'):
+        all_keys.update({'CGROUP_DEBUG', 'CGROUP_MISC', 'CGROUP_RDMA', 'CGROUP_HUGETLB',
+                         'CGROUP_PERF', 'NETFILTER_FAMILY_BRIDGE', 'NF_TABLES',
+                         'BRIDGE_NF_EBTABLES', 'NF_CONNTRACK_BRIDGE'})
+        for key in ('CGROUPS', 'CPUSETS', 'CGROUP_SCHED', 'CGROUP_CPUACCT', 'BLK_CGROUP',
+                    'MEMCG', 'CGROUP_FREEZER', 'CGROUP_NET_CLASSID', 'CGROUP_NET_PRIO',
+                    'CGROUP_BPF', *groups[profile]):
+            if f'CONFIG_{key}=y' not in text.splitlines():
+                raise ValueError(f'{profile}: expected built-in {key}')
+    if profile.startswith(('ct9', 'ct10', 'ct11')):
         if 'CONFIG_XFRM=y' not in text.splitlines():
             raise ValueError(f'{profile}: missing XFRM')
         all_keys.update({'NET_TC_SKB_EXT', 'MPTCP', 'MCTP_FLOWS'})
-    if profile.startswith(('ct8', 'ct9', 'ct10')):
+    if profile.startswith(('ct8', 'ct9', 'ct10')) or profile == 'ct11bp':
         all_keys.update({'NETFILTER_FAMILY_BRIDGE', 'BRIDGE_NF_EBTABLES',
                          'NF_TABLES', 'NF_CONNTRACK_BRIDGE'})
         for key in ('BRIDGE', 'NETFILTER', 'SKB_EXTENSIONS', 'NET_NS', *groups[profile]):
             if f'CONFIG_{key}=y' not in text.splitlines():
                 raise ValueError(f'{profile}: expected built-in {key}')
-    if profile.startswith(('ct7', 'ct8', 'ct9', 'ct10')):
+    if profile.startswith(('ct7', 'ct8', 'ct9', 'ct10', 'ct11')):
         all_keys.update({'IPVLAN_L3S', 'NET_L3_MASTER_DEV'})
     wanted = groups[profile]
     enabled = {line[7:-2] for line in text.splitlines()

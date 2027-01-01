@@ -189,3 +189,11 @@ python3 tools/bridge_layout.py work/stock.btf dist/current/ct8bp/data/Image
 - CT7I、CT10I、CT10IP：用户和 PID 命名空间、独立 POSIX 消息队列、BinderFS 反复挂载及 OverlayFS 写时复制和 xattr。CT10B 不包含这组功能，不计作通过。
 - 各组：挂载 cgroup v2、创建空分组并记录可见控制器；不宣称支持 PIDS 或 v1 devices。每轮新建网络命名空间与两对 veth，桥接两个独立端点，四轮共 128 次双向 UDP 交付，对比 CT7I 与启用桥过滤配置的 IPv4 FORWARD 计数。CT10IP 另查 PHYSDEV 注册状态，不代替规则匹配测试。
 - 结果要求内核版本、逐项标识、每轮计数和关机退出码全部满足预期。编译成功或模拟器退出不能单独算通过。QEMU 耗时不作为真机性能、稳定性或功耗结论。
+
+### CT11：PIDS 存储与运行语义对照（仅云端实验）
+
+手动选择 `pidscheck`。`ct11r` 是 CT7I 上开启原版 `CGROUP_PIDS` 的负对照，预期不兼容厂商模块，**即使工作流成功也不是候选**。`ct11p` 另加 `0009`；`ct11bp` 在 CT10I 之上验证同一补丁，额外运行桥过滤计数。三个版本都不加 SYSVIPC、v1 devices 或 PHYSDEV。
+
+`0009` 保留既有 8 个控制器的编号及 5 个内联数组长度，给 PIDS 真实编号 8、总计 9 项。动态 css_set 的 PIDS 节点跟随同一分配与 RCU 生命周期，初始对象另设静态存储。cgroup 利用本树已有的 `cgroup_kmi_ext_info`（原为 `ANDROID_KABI_DECLONLY` 类型），将控制器状态、销毁计数和链表放在原 freezer 之后；子组按最终释放时机回收，另处理默认及 v1 根对象。没有新加 CRC 排除标记。哈希、比较、迁移、反向迭代和创建销毁都需要验证，不能据静态尺寸断言认定可靠。
+
+同一次构建使用 `tools/pids_guard.py` 对比 CT7I 的 ABI、编号和数组，并在独立 QEMU 来宾中测试真实 v2 层级限制。叶组限额 3、父组限额 1 时应拒绝 fork；父限额增至 2 应成功，并核对两级 `pids.current`、迁移后计数及组删除，重复 8 轮。静态或运行检查失败不互相覆盖；检查仍不涵盖全部调用方、并发、厂商模块、Android 实机、v1 重绑定或长期压力。严禁将实验镜像作为刷机成品。
