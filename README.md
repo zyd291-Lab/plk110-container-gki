@@ -1,0 +1,22 @@
+# PLK110 GKI · CT1
+
+适配目标：OnePlus 15 国行 PLK110，Android 16 GKI 6.12.69，KMI 6，arm64 4K，实验性容器支持。**不是现成的刷机 ZIP**，不含手机镜像、签名私钥、厂商模块、KernelSU 或自动刷写功能。先验证兼容性再考虑部署；原有 root 和依赖它的 Chroot 不保证可用。
+
+- 社区源码 [cctv18](https://github.com/cctv18/android_gki_kernel_common/tree/5fd39602326ec050bf53ae07528e1fe1ecefb531)，备用镜像 TheGreatEclipse/android_kernel_spinel。验证 Git commit 和 tree、KMI、Clang。项目使用源码引用，不在仓库提交整棵内核树。
+- GitHub Actions → PLK110 容器增强 GKI 6.12.69 → Run workflow。保留 GKI CFI、SELinux、版本校验、模块保护，使用独立后缀。保持原始串口配置，不引入串口增强。不是 Google 签名的 GKI，也不是原厂 Kleaf 构建的逐位复现。
+- 产物（成功时）：Image、Image.gz、Image.lz4、编译配置、vmlinux.symvers、工具链、SHA256SUMS。失败时仅有诊断文件，切勿当成镜像。不要导出签名私钥。容器运行仍依赖 Android SELinux、cgroup 层级、网络权限及用户空间，不能保证 Docker、Droidspaces 和浏览器沙箱都可直接运行。
+- `config/containers.fragment`：PID、IPC、USER 等命名空间，SysV IPC、POSIX 消息队列、cgroup PIDs 和设备控制、tmpfs ACL/xattr、虚拟网卡与网桥过滤。沿用 legacy iptables 路线，未全局修改防火墙。新增用户命名空间和网络功能扩大内核攻击面，不应开放不可信用户访问。
+
+## 单任务性能控制
+
+仅限这台手机的 Debian Gold。把 `tools/ct-run` 放到 `~/.local/bin/ct-run` 并赋予执行权限。借助 nice 和任务亲和性，不调电压、频率上限和温控，不覆盖 Android 调度与 cpuset。模式只影响当前命令和继承参数的子任务，无法保证固定功率或能耗下降。
+
+```sh
+ct-run eco make -j3       # CPU 0–5 与允许集合的交集，nice 至少 8
+ct-run balanced make -j4  # 保留可用核心，nice 至少 3
+ct-run native make -j4    # 原生策略，不提权
+```
+
+## 版本核验（仅本地）
+
+`tools/modabi.py collect` 从标准输入的 tar 流解析 ARM64 .ko 版本表，生成本地 TSV，不解包、不加载任何模块。`python3 tools/modabi.py check work/device.tsv path/to/vmlinux.symvers` 检查同名符号的 CRC。有明确不匹配时返回 2，不可依赖该内核启动。未解析的符号需要继续比对模块间导出；无已知冲突也不证明签名、KMI、布局、AVB、启动或运行正常。

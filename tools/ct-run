@@ -1,0 +1,20 @@
+#!/usr/bin/python3 -I
+"""One command only: keep Android's thermal policy and never expand CPU affinity."""
+import os
+import sys
+
+if len(sys.argv) < 3 or sys.argv[1] not in ('eco','balanced','native'):
+    sys.exit('用法: ct-run eco|balanced|native 命令 [参数...]')
+mode = sys.argv[1]
+allowed = os.sched_getaffinity(0)
+if mode != 'native':
+    mask = allowed.intersection(range(6 if mode == 'eco' else 8))
+    if not mask or not allowed.issubset(range(8)):
+        sys.exit('当前 CPU 集合不适合 PLK110 配置，未启动任务')
+    os.sched_setaffinity(0, mask)
+    goal = 8 if mode == 'eco' else 3
+    os.nice(max(0,goal-os.getpriority(os.PRIO_PROCESS,0)))
+try:
+    os.execvp(sys.argv[2], sys.argv[2:])
+except OSError as e:
+    sys.exit(str(e))

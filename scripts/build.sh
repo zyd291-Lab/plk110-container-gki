@@ -16,6 +16,9 @@ if [[ $1 == config ]]; then
   cp out/.config "$dist/base.config"
   scripts/kconfig/merge_config.sh -m -O out "$dist/base.config" "$root"/config/{gki,containers}.fragment
   kmake olddefconfig
+  # Refresh include/config/auto.conf before reading the release of the merged config.
+  kmake syncconfig
+  kmake prepare
   cp out/.config "$dist/kernel.config"
   scripts/diffconfig "$dist/base.config" out/.config | tee "$dist/changes.txt"
   kmake -s kernelrelease | tee "$dist/release.txt"

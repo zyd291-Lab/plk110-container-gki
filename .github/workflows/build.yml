@@ -17,7 +17,7 @@ jobs:
       - name: 安装依赖
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends bc bison flex build-essential libssl-dev libelf-dev libdw-dev libzstd-dev zlib1g-dev libncurses-dev libcap-dev libunwind-dev liblz4-dev pahole lz4 unzip python3 rsync libxml2-dev
+          sudo apt-get install -y --no-install-recommends bc bison flex build-essential libssl-dev libelf-dev libdw-dev libzstd-dev zlib1g-dev libncurses-dev libcap-dev libunwind-dev liblz4-dev pahole lz4 unzip python3 rsync libxml2-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross
       - name: 核对社区源码和工具链
         run: bash scripts/prepare.sh
       - name: 合并配置并检查容器功能及安全选项
