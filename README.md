@@ -113,3 +113,5 @@ python3 -m unittest discover -s tests
 ```
 
 先检查各组 `Image`、`kernel.config`、`source.txt`、`vmlinux.symvers` 与本地 SHA256SUMS，要求源提交和 tree 相同；清单本身不是签名。全量导出按名字比较 CRC、导出类别和命名空间。手机样本的冲突键是 `(符号名, 模块要求的 CRC)`，不是模块文件数。`shared_different_crc` 表示同一冲突键但两个内核提供的 CRC 不同。`target_crc_not_reproduced` 表示所有对照都未给出与目标一致的冲突 CRC；即使冲突集合恰等于并集，该值也可能非零。不推断单一根因。未解析和模块候选另列。本工具成功退出仅表示比较完成，不是兼容性放行。只在本地使用手机样本，不上传到 CI。
+
+`modabi.py collect` 只将有有效版本记录的文件写入 TSV。空版本表不是 CRC 匹配：部分文件无记录时返回 3 并在标准错误报告数量；所有文件都不能核验、或发现损坏的版本表时返回 1。即使有部分输出也不能把未覆盖文件计作通过。额外模块的结果须与固定对照样本分开保存。

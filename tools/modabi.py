@@ -18,32 +18,66 @@ def versioned(data):
     for i in range(count):
         name,part = section(i)
         sections[table[name:].split(b'\0',1)[0]] = part
-    if b'__version_ext_names' in sections:
-        names = sections[b'__version_ext_names'].rstrip(b'\0').split(b'\0')
-        crcs = sections[b'__version_ext_crcs']
-        if len(names)*4 != len(crcs):
+    return decode_versions(sections)
+
+
+class Unversioned(ValueError):
+    """No usable version records. Never count this module as matched."""
+
+
+def decode_versions(sections):
+    names = sections.get(b'__version_ext_names')
+    crcs = sections.get(b'__version_ext_crcs')
+    if names is not None or crcs is not None:
+        if names is None or crcs is None:
+            raise ValueError('Incomplete extended version table')
+        if not names.rstrip(b'\0') and not crcs:
+            if sections.get(b'__versions'):
+                raise ValueError('Empty extended table alongside nonempty legacy table')
+            raise Unversioned('Empty extended version table')
+        if not names.endswith(b'\0'):
+            raise ValueError('Unterminated extended name')
+        names = names.rstrip(b'\0').split(b'\0')
+        if not all(names) or len(names)*4 != len(crcs):
             raise ValueError('Extended symbol table mismatch')
-        return dict(zip(names,struct.unpack(f'<{len(names)}I',crcs)))
-    return {name.rstrip(b'\0'):crc for crc,name in struct.iter_unpack('<Q56s',sections[b'__versions'])}
+        pairs = zip(names, struct.unpack(f'<{len(names)}I', crcs))
+    else:
+        legacy = sections.get(b'__versions')
+        if not legacy:
+            raise Unversioned('Missing or empty legacy version table')
+        pairs = ((name.rstrip(b'\0'), crc) for crc, name in struct.iter_unpack('<Q56s', legacy))
+    result = {}
+    for name, crc in pairs:
+        if not name or b'\0' in name or not name.isascii() or name in result or crc > 0xffffffff:
+            raise ValueError('Invalid or duplicate version record')
+        result[name] = crc
+    return result
 
 
 def collect():
-    files = 0
+    files = missing = malformed = 0
     with tarfile.open(mode='r|',fileobj=sys.stdin.buffer) as archive:
         for f in archive:
             if not f.isfile() or not f.name.endswith('.ko'):
                 continue
             try:
                 symbols = versioned(archive.extractfile(f).read())
+            except Unversioned as exc:
+                missing += 1
+                print(f.name, exc, file=sys.stderr)
+                continue
             except (KeyError, ValueError, struct.error) as exc:
-                print(f.name,exc,file=sys.stderr)
+                malformed += 1
+                print(f.name, exc, file=sys.stderr)
                 continue
             files += 1
             for name,crc in symbols.items():
                 print(f'{crc:#010x}',name.decode('ascii'),f.name,sep='\t')
-    print('Versioned modules:',files,file=sys.stderr)
-    if not files:
+    print('Versioned modules:', files, 'no records:', missing, 'malformed:', malformed, file=sys.stderr)
+    if malformed or not files:
         sys.exit(1)
+    if missing:
+        sys.exit(3)
 
 
 def check(device,symvers):
