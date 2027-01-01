@@ -1,0 +1,13 @@
+diff --git a/drivers/net/Kconfig b/drivers/net/Kconfig
+--- a/drivers/net/Kconfig
++++ b/drivers/net/Kconfig
+@@ -194,7 +194,8 @@
+ config IPVLAN_L3S
+ 	depends on NETFILTER
+ 	depends on IPVLAN
+-	def_bool y
++	bool "IPVLAN symmetric L3 mode"
++	default y
+ 	select NET_L3_MASTER_DEV
+ 
+ config IPVLAN

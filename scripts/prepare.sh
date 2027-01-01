@@ -29,12 +29,11 @@ grep -qx 'KMI_GENERATION=6' common/build.config.constants
 grep -qx 'CLANG_VERSION=r536225' common/build.config.constants
 printf '%s\n' "$repo" "$rev" "$tree" > ../dist/source.txt
 printf '%s\n' "$PROFILE" > ../dist/profile.txt
-if (( binder_ipc )); then
-  patch=patches/0001-rust-binder-ipc.patch
+for patch in "${patches[@]}"; do
   git -C common apply --check --whitespace=error "$root/$patch"
   git -C common apply --whitespace=error "$root/$patch"
   (cd "$root" && sha256sum "$patch") >> ../dist/source.txt
-fi
+done
 wait "$downloads"
 sha256sum -c "$root/config/tools.sha256"
 unzip -q clang-r536225.zip -d clang19

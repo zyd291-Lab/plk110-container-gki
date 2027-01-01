@@ -67,6 +67,9 @@ with open('Image','rb') as f:
 assert hdr[56:60] == b'ARM\x64' and ((int.from_bytes(hdr[24:32],'little') >> 1) & 3) == 1
 print('ARM64/4K Image bytes:', Path('Image').stat().st_size)
 PY
+case "$PROFILE" in
+  ct7s|ct7si) python3 "$root/tools/task_gap.py" Image | tee task-gap.txt;;
+esac
 lz4 -l -9 -f Image Image.lz4 &
 lzpid=$!
 gzip -n -6 -c Image > Image.gz

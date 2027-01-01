@@ -3,8 +3,16 @@ PROFILE=${PROFILE:-ct0}
 fragments=("$root/config/gki.fragment" "$root/config/$PROFILE.fragment")
 binder_ipc=0
 case "$PROFILE" in
-  ct0|ct2|ct3|ct4p|ct4u|ct2b|ct2v|ct2m|ct2i|ct2x|ct3p|ct3d) ;;
-  ct5m|ct5s|ct6|ct6f|ct6fs|ct6nat|ct6xt) binder_ipc=1;;
+  ct0|ct2|ct3|ct4p|ct4u|ct2b|ct2v|ct2m|ct2i|ct2x|ct3p|ct3d|ct7ip|ct7l|ct7b) ;;
+  ct5m|ct5s|ct6|ct6f|ct6fs|ct6nat|ct6xt|ct7|ct7s|ct7i|ct7si) binder_ipc=1;;
   ct1) binder_ipc=1; fragments+=("$root/config/containers.fragment");;
   *) echo 'Unknown build profile' >&2; exit 1;;
+esac
+patches=()
+if (( binder_ipc )); then patches+=(patches/0001-rust-binder-ipc.patch); fi
+case "$PROFILE" in
+  ct7s|ct7si) patches+=(patches/0002-aligned-sysvipc.patch);;
+esac
+case "$PROFILE" in
+  ct7ip|ct7i|ct7si) patches+=(patches/0003-ipvlan-l3s-choice.patch);;
 esac

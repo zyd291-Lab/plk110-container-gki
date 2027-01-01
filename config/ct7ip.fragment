@@ -1,0 +1,4 @@
+CONFIG_LOCALVERSION="-android16-6-plk110-ct7ip-4k"
+CONFIG_IPVLAN=y
+# CONFIG_IPVLAN_L3S is not set
+# CONFIG_NET_L3_MASTER_DEV is not set

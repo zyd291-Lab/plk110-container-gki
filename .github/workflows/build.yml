@@ -3,15 +3,15 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: 'ct0 基线 / split 初筛 / refine 二轮分解及 CT6 / isolate 三轮拆分 / 单项复测'
+        description: 'ct0 基线 / split 初筛 / refine 二轮分解及 CT6 / isolate 三轮拆分 / combine CT7 合并 / probe 网络对照'
         type: choice
-        options: [ct0, ct1, ct2, ct3, ct4p, ct4u, ct5m, ct5s, split, ct2b, ct2v, ct3p, ct3d, ct6, ct6f, refine, ct2m, ct2i, ct2x, ct6fs, ct6nat, ct6xt, isolate]
+        options: [ct0, ct1, ct2, ct3, ct4p, ct4u, ct5m, ct5s, split, ct2b, ct2v, ct3p, ct3d, ct6, ct6f, refine, ct2m, ct2i, ct2x, ct6fs, ct6nat, ct6xt, isolate, ct7, ct7s, ct7i, ct7si, ct7ip, ct7l, ct7b, combine, probe]
         default: ct0
         required: true
 permissions:
   contents: read
 concurrency:
-  group: ${{ inputs.profile == 'isolate' && 'plk110-kmi6-isolate' || 'plk110-kmi6' }}
+  group: ${{ inputs.profile == 'probe' && 'plk110-kmi6-probe' || inputs.profile == 'isolate' && 'plk110-kmi6-isolate' || 'plk110-kmi6' }}
   cancel-in-progress: false
 jobs:
   build:
@@ -23,6 +23,8 @@ jobs:
           ${{ inputs.profile == 'split' && fromJSON('["ct2","ct3","ct4p","ct4u","ct5m","ct5s"]')
               || inputs.profile == 'refine' && fromJSON('["ct6","ct6f","ct2b","ct2v","ct3p","ct3d"]')
               || inputs.profile == 'isolate' && fromJSON('["ct2m","ct2i","ct2x","ct6fs","ct6nat","ct6xt"]')
+              || inputs.profile == 'combine' && fromJSON('["ct7","ct7s","ct7i","ct7si"]')
+              || inputs.profile == 'probe' && fromJSON('["ct7ip","ct7l","ct7b"]')
               || fromJSON(format('["{0}"]', inputs.profile)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 115
@@ -41,7 +43,17 @@ jobs:
           sudo apt-get install -y --no-install-recommends ccache bc bison flex build-essential libssl-dev libelf-dev libdw-dev libzstd-dev zlib1g-dev libncurses-dev libcap-dev libunwind-dev liblz4-dev pahole lz4 unzip python3 rsync libxml2-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross
           echo "CPU=$(nproc) | profile=$PROFILE" | tee -a "$GITHUB_STEP_SUMMARY"
           df -h .
+      - name: CT7 只读预热，避免七组缓存挤掉对照组
+        if: startsWith(matrix.profile, 'ct7')
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: work/ccache
+          key: plk110-v1-${{ runner.arch }}-${{ hashFiles('config/tools.sha256') }}-${{ matrix.profile }}-${{ github.sha }}
+          restore-keys: |
+            plk110-v1-${{ runner.arch }}-${{ hashFiles('config/tools.sha256') }}-${{ (matrix.profile == 'ct7b' || matrix.profile == 'ct7l' || matrix.profile == 'ct7ip') && 'ct0' || 'ct6f' }}-
+            plk110-v1-${{ runner.arch }}-${{ hashFiles('config/tools.sha256') }}-ct0-
       - name: 优先恢复本组缓存，否则以 CT0 缓存预热
+        if: ${{ !startsWith(matrix.profile, 'ct7') }}
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: work/ccache

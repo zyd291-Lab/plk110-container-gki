@@ -27,6 +27,15 @@ def check(profile, text):
     groups['ct6fs'] = groups['ct6'] | {'DEVTMPFS', 'TMPFS_XATTR', 'TMPFS_POSIX_ACL'}
     groups['ct6nat'] = groups['ct6'] | {'IP6_NF_NAT', 'IP6_NF_TARGET_MASQUERADE'}
     groups['ct6xt'] = groups['ct6'] | {'NETFILTER_XT_MATCH_ADDRTYPE', 'NETFILTER_XT_MATCH_CGROUP', 'NETFILTER_XT_TARGET_CHECKSUM'}
+    groups['ct7'] = groups['ct6f'] | {'MACVLAN', 'VXLAN'}
+    groups['ct7s'] = groups['ct7'] | {'SYSVIPC'}
+    groups['ct7i'] = groups['ct7'] | {'IPVLAN'}
+    groups['ct7si'] = groups['ct7s'] | {'IPVLAN'}
+    groups['ct7ip'] = {'IPVLAN'}
+    groups['ct7b'] = {'BRIDGE_NETFILTER'}
+    groups['ct7l'] = {'NET_L3_MASTER_DEV'}
+    if profile.startswith('ct7'):
+        all_keys.update({'IPVLAN_L3S', 'NET_L3_MASTER_DEV'})
     wanted = groups[profile]
     enabled = {line[7:-2] for line in text.splitlines()
                if line.startswith('CONFIG_') and line.endswith(('=y', '=m'))}

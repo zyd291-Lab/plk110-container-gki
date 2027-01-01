@@ -1,4 +1,4 @@
-# 一加 15 PLK110 · GKI 兼容性实验（CT0–CT6）
+# 一加 15 PLK110 · GKI 兼容性实验（CT0–CT7）
 
 **不可刷入。** 已知 CT1 与实机模块存在符号版本冲突。这里是针对 PLK110 开发的构建与验证工具，不是完整欧加内核，也不分发厂商驱动。编译成功不表示可以启动。
 
@@ -81,3 +81,23 @@ ct-run native make -j4    # 原生策略，不提权
 | ct6xt | CT6 | xtables ADDRTYPE、CGROUP 匹配及 CHECKSUM 目标 |
 
 前三组与 CT2V、后三组与 CT6F 对读。以 `kernel.config` 和 `changes.txt` 核实自动依赖；单项没有冲突不代表组合也没有冲突。xtables 的 CGROUP 匹配不等同于新增 cgroup 控制器。
+
+### CT7：组合及网络对照（两批可并行）
+
+`combine` 以 CT6F 为对照，`probe` 则从 CT0 单独验证网络依赖。CT7 各组只恢复 CT6F 或 CT0 的编译缓存，不回写七份副本。
+
+| 配置 | 相对对照组的改动 |
+|---|---|
+| ct7 | CT6F + MACVLAN + VXLAN |
+| ct7s | CT7 + 对齐的 SysV IPC 实验 |
+| ct7i | CT7 + IPVLAN L2/L3，不含 L3S |
+| ct7si | CT7 + 上述两项，验证交互影响 |
+| ct7ip | CT0 + IPVLAN L2/L3，关闭 L3S 和 NET_L3_MASTER_DEV |
+| ct7l | CT0 + NET_L3_MASTER_DEV，不含 IPVLAN |
+| ct7b | CT0 + BRIDGE_NETFILTER 及自动依赖，关闭 PHYSDEV |
+
+`0002` 仅用于 ct7s/ct7si。采用该版本的 `ANDROID_KABI_IGNORE` 宏标记空隙内的新增成员，使它们不参与稳定符号版本计算；因此并不能只看 CRC。没有 packed、改写 CRC、放宽模块加载检查或替换 PID 查找逻辑。在内核编译阶段对字段大小、偏移和 task_struct 大小做硬断言；编译后 `tools/task_gap.py` 要求 BTF 仅在原有空隙新增两个匿名成员，并核对公开 CT6F 产物的全部原直接字段签名。常规布局报告仍将 task_struct 记作变化，不豁免。不能证明完整嵌套类型、OEM 模块访问行为或启动安全。切换基线必须重审。
+
+`0003` 让原本默认开启的 IPVLAN_L3S 可配置；只在指定实验中关闭，不宣称支持 L3S。保留 Netfilter 和已有防火墙功能。对照 CT2I 与 ct7ip/ct7l、CT2B 与 ct7b，关注自动依赖和真正变化的字段。
+
+不增加 CGROUP_PIDS / CGROUP_DEVICE，不复用或移除已有子系统槽位。分别检查 cgroup 数组和子系统编号；原有 CGROUP_BPF 不代表 v1 devices 或 pids 已经可用。
