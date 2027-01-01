@@ -1,0 +1,152 @@
+diff --git a/include/linux/netfilter.h b/include/linux/netfilter.h
+--- a/include/linux/netfilter.h
++++ b/include/linux/netfilter.h
+@@ -18,6 +18,15 @@
+ #include <linux/android_kabi.h>
+ #include <net/net_namespace.h>
+ 
++#ifdef CONFIG_NETFILTER_FAMILY_BRIDGE
++/* Storage is owned by netfilter_net_ops for the lifetime of this netns. */
++struct nf_bridge_hook_table {
++	struct nf_hook_entries __rcu *entries[NF_INET_NUMHOOKS];
++};
++
++struct nf_bridge_hook_table *nf_bridge_table(const struct net *net);
++#endif
++
+ static inline int NF_DROP_GETERR(int verdict)
+ {
+ 	return -(verdict >> NF_VERDICT_QBITS);
+@@ -255,7 +264,7 @@
+ 		break;
+ 	case NFPROTO_BRIDGE:
+ #ifdef CONFIG_NETFILTER_FAMILY_BRIDGE
+-		hook_head = rcu_dereference(net->nf.hooks_bridge[hook]);
++		hook_head = rcu_dereference(nf_bridge_table(net)->entries[hook]);
+ #endif
+ 		break;
+ 	default:
+diff --git a/include/net/netns/netfilter.h b/include/net/netns/netfilter.h
+--- a/include/net/netns/netfilter.h
++++ b/include/net/netns/netfilter.h
+@@ -25,9 +25,6 @@
+ #ifdef CONFIG_NETFILTER_FAMILY_ARP
+ 	struct nf_hook_entries __rcu *hooks_arp[NF_ARP_NUMHOOKS];
+ #endif
+-#ifdef CONFIG_NETFILTER_FAMILY_BRIDGE
+-	struct nf_hook_entries __rcu *hooks_bridge[NF_INET_NUMHOOKS];
+-#endif
+ #if IS_ENABLED(CONFIG_NF_DEFRAG_IPV4)
+ 	unsigned int defrag_ipv4_users;
+ #endif
+diff --git a/net/bridge/br_input.c b/net/bridge/br_input.c
+--- a/net/bridge/br_input.c
++++ b/net/bridge/br_input.c
+@@ -265,7 +265,7 @@
+ 		goto frame_finish;
+ #endif
+ 
+-	e = rcu_dereference(net->nf.hooks_bridge[NF_BR_PRE_ROUTING]);
++	e = rcu_dereference(nf_bridge_table(net)->entries[NF_BR_PRE_ROUTING]);
+ 	if (!e)
+ 		goto frame_finish;
+ 
+diff --git a/net/bridge/br_netfilter_hooks.c b/net/bridge/br_netfilter_hooks.c
+--- a/net/bridge/br_netfilter_hooks.c
++++ b/net/bridge/br_netfilter_hooks.c
+@@ -1162,7 +1162,7 @@
+ 	unsigned int i;
+ 	int ret;
+ 
+-	e = rcu_dereference(net->nf.hooks_bridge[hook]);
++	e = rcu_dereference(nf_bridge_table(net)->entries[hook]);
+ 	if (!e)
+ 		return okfn(net, sk, skb);
+ 
+diff --git a/net/netfilter/core.c b/net/netfilter/core.c
+--- a/net/netfilter/core.c
++++ b/net/netfilter/core.c
+@@ -23,6 +23,7 @@
+ #include <linux/mm.h>
+ #include <linux/rcupdate.h>
+ #include <net/net_namespace.h>
++#include <net/netns/generic.h>
+ #include <net/netfilter/nf_queue.h>
+ #include <net/sock.h>
+ 
+@@ -37,6 +38,16 @@
+ #ifdef CONFIG_JUMP_LABEL
+ struct static_key nf_hooks_needed[NFPROTO_NUMPROTO][NF_MAX_HOOKS];
+ EXPORT_SYMBOL(nf_hooks_needed);
++#endif
++
++#ifdef CONFIG_NETFILTER_FAMILY_BRIDGE
++static unsigned int nf_bridge_table_id __read_mostly;
++
++struct nf_bridge_hook_table *nf_bridge_table(const struct net *net)
++{
++	return net_generic(net, nf_bridge_table_id);
++}
++EXPORT_SYMBOL_GPL(nf_bridge_table);
+ #endif
+ 
+ static DEFINE_MUTEX(nf_hook_mutex);
+@@ -290,9 +301,9 @@
+ #endif
+ #ifdef CONFIG_NETFILTER_FAMILY_BRIDGE
+ 	case NFPROTO_BRIDGE:
+-		if (WARN_ON_ONCE(ARRAY_SIZE(net->nf.hooks_bridge) <= hooknum))
++		if (WARN_ON_ONCE(hooknum >= NF_INET_NUMHOOKS))
+ 			return NULL;
+-		return net->nf.hooks_bridge + hooknum;
++		return nf_bridge_table(net)->entries + hooknum;
+ #endif
+ #ifdef CONFIG_NETFILTER_INGRESS
+ 	case NFPROTO_INET:
+@@ -779,7 +790,7 @@
+ 	__netfilter_net_init(net->nf.hooks_arp, ARRAY_SIZE(net->nf.hooks_arp));
+ #endif
+ #ifdef CONFIG_NETFILTER_FAMILY_BRIDGE
+-	__netfilter_net_init(net->nf.hooks_bridge, ARRAY_SIZE(net->nf.hooks_bridge));
++	__netfilter_net_init(nf_bridge_table(net)->entries, NF_INET_NUMHOOKS);
+ #endif
+ #ifdef CONFIG_PROC_FS
+ 	net->nf.proc_netfilter = proc_net_mkdir(net, "netfilter",
+@@ -801,6 +812,10 @@
+ }
+ 
+ static struct pernet_operations netfilter_net_ops = {
++#ifdef CONFIG_NETFILTER_FAMILY_BRIDGE
++	.id = &nf_bridge_table_id,
++	.size = sizeof(struct nf_bridge_hook_table),
++#endif
+ 	.init = netfilter_net_init,
+ 	.exit = netfilter_net_exit,
+ };
+diff --git a/net/netfilter/nfnetlink_hook.c b/net/netfilter/nfnetlink_hook.c
+--- a/net/netfilter/nfnetlink_hook.c
++++ b/net/netfilter/nfnetlink_hook.c
+@@ -265,9 +265,9 @@
+ 		break;
+ 	case NFPROTO_BRIDGE:
+ #ifdef CONFIG_NETFILTER_FAMILY_BRIDGE
+-		if (hook >= ARRAY_SIZE(net->nf.hooks_bridge))
++		if (hook >= NF_INET_NUMHOOKS)
+ 			return ERR_PTR(-EINVAL);
+-		hook_head = rcu_dereference(net->nf.hooks_bridge[hook]);
++		hook_head = rcu_dereference(nf_bridge_table(net)->entries[hook]);
+ #endif
+ 		break;
+ #if defined(CONFIG_NETFILTER_INGRESS) || defined(CONFIG_NETFILTER_EGRESS)
+diff --git a/net/netfilter/nfnetlink_queue.c b/net/netfilter/nfnetlink_queue.c
+--- a/net/netfilter/nfnetlink_queue.c
++++ b/net/netfilter/nfnetlink_queue.c
+@@ -257,7 +257,7 @@
+ 	switch (pf) {
+ #ifdef CONFIG_NETFILTER_FAMILY_BRIDGE
+ 	case NFPROTO_BRIDGE:
+-		return rcu_dereference(net->nf.hooks_bridge[hooknum]);
++		return rcu_dereference(nf_bridge_table(net)->entries[hooknum]);
+ #endif
+ 	case NFPROTO_IPV4:
+ 		return rcu_dereference(net->nf.hooks_ipv4[hooknum]);

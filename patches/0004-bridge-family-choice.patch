@@ -1,0 +1,12 @@
+diff --git a/net/netfilter/Kconfig b/net/netfilter/Kconfig
+--- a/net/netfilter/Kconfig
++++ b/net/netfilter/Kconfig
+@@ -25,7 +25,7 @@
+ 	tristate
+ 
+ config NETFILTER_FAMILY_BRIDGE
+-	bool
++	bool "Standalone bridge hook family (ABI diagnostic)" if BRIDGE
+ 
+ config NETFILTER_FAMILY_ARP
+ 	bool

@@ -127,3 +127,15 @@ CT7S / CT7SI 的 BTF 检查另沿类型引用核对两处匿名联合、真实�
 `rustp2` 使用 `bindercheck` 的三个原配置、同一社区源码和补丁。只替换 Rust 编译器及配套宿主库、Rust 库源码；保留原来的 Clang、bindgen 与正常模块检查。按社区源码 `build.config.constants` 的 `1.82.0.p2`，在 `scripts/rust-p2.sh` 固定 AOSP 编译工具的提交和子树，核对实际 rustc、sysroot 与合并后的配置，失败不回退。工具链来源单独记在 `toolchain.txt`。内核源码不切换到 OEM 仓库。实验组只读恢复 C 编译缓存。
 
 在本地先比较同配置两轮的源码、配置差异和实际导入，再和原厂模块做精确名称、CRC 对照。构建号相同、同源检查通过或未解析项减少，都不代表与原厂模块兼容；特别要复核原来无法匹配的名称是否转成明确 CRC 冲突。
+
+### CT8：桥过滤的协议族与存储布局对照
+
+`bridgecheck` 与 `rustp2` 使用独立并发组。三项均以原工具链和 CT0 为基础，不混入 Rust 切换、容器命名空间或 SYSVIPC 补丁；另执行模块构建与同源 Binder 检查。
+
+| 配置 | 对照 | 改动 |
+|---|---|---|
+| ct8f | CT0 | `0004` 仅暴露原无提示的 NETFILTER_FAMILY_BRIDGE 开关，显式置 y，不启用 BRIDGE_NETFILTER |
+| ct8fp | ct8f | `0005` 将桥钩子数组从 netns_nf 移到原 netfilter_net_ops 管理的每网络命名空间独立分配区 |
+| ct8bp | ct7b | 只用 `0005`，BRIDGE_NETFILTER=y 自动选中协议族，仍不启用 PHYSDEV |
+
+`0005` 使用 pernet 的 id/size 和 net_generic，保留各钩子的 RCU 访问与原注册流程。不复用已有存储、伪造版本或屏蔽字段检查。新 GPL 辅助接口是否进入最终导出表也需比对。检查 net、netns_nf 原字段，另查 skb_ext、net_bridge、br_input_skb_cb、nf_queue_entry；不能因为前两者恢复就认定网桥兼容。仅开启协议族不等于启用桥过滤。还需验证命名空间创建及销毁、并发收发、实际规则及额外访问开销，当前所有实验均不用于刷机。

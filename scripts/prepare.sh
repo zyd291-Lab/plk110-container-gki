@@ -38,6 +38,13 @@ for patch in "${patches[@]}"; do
   git -C common apply --whitespace=error "$root/$patch"
   (cd "$root" && sha256sum "$patch") >> ../dist/source.txt
 done
+if [[ $PROFILE == ct8fp || $PROFILE == ct8bp ]]; then
+  if git -C common grep -nE '(\.|->)hooks_bridge([^[:alnum:]_]|$)' -- include net; then
+    echo 'Stale embedded bridge hook lookup' >&2; exit 1
+  else
+    [[ $? == 1 ]] || exit 1
+  fi
+fi
 if [[ ${RUST_PACK:-legacy} == p2 ]]; then
   grep -Fxq 'RUSTC_VERSION=1.82.0.p2' common/build.config.constants
   wait "$p2_download"
