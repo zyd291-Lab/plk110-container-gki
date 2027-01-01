@@ -1,0 +1,41 @@
+name: PLK110 容器增强 GKI 6.12.69
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: plk110-kmi6
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 115
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: 安装依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bc bison flex build-essential libssl-dev libelf-dev libdw-dev libzstd-dev zlib1g-dev libncurses-dev libcap-dev libunwind-dev liblz4-dev pahole lz4 unzip python3 rsync libxml2-dev
+      - name: 核对社区源码和工具链
+        run: bash scripts/prepare.sh
+      - name: 合并配置并检查容器功能及安全选项
+        run: bash scripts/build.sh config
+      - name: 编译 ARM64 Image 并校验 4K 头部
+        run: bash scripts/build.sh image
+      - name: 保存诊断信息
+        if: always()
+        run: |
+          mkdir -p dist
+          if test -s work/make.log; then tail -200 work/make.log > dist/build-tail.txt; fi
+          df -h .
+      - name: 保存私有构建产物，不发布不刷机
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: plk110-ct1-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/
+          retention-days: 14
+          compression-level: 1
+          if-no-files-found: warn

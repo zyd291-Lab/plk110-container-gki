@@ -1,0 +1,11 @@
+*.img
+*.ko
+*.zip
+*.config
+*.pem
+*.key
+*.log
+.env*
+__pycache__/
+work/
+dist/
