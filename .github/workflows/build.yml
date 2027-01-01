@@ -1,6 +1,13 @@
 name: PLK110 容器增强 GKI 6.12.69
 on:
   workflow_dispatch:
+    inputs:
+      profile:
+        description: 'ct0 对照组（不含 IPC 补丁） / ct1 容器实验'
+        type: choice
+        options: [ct0, ct1]
+        default: ct0
+        required: true
 permissions:
   contents: read
 concurrency:
@@ -10,6 +17,11 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 115
+    env:
+      PROFILE: ${{ inputs.profile }}
+      CCACHE_DIR: ${{ github.workspace }}/work/ccache
+      CCACHE_MAXSIZE: 1800M
+      CCACHE_COMPRESSLEVEL: '1'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -17,24 +29,39 @@ jobs:
       - name: 安装依赖
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends bc bison flex build-essential libssl-dev libelf-dev libdw-dev libzstd-dev zlib1g-dev libncurses-dev libcap-dev libunwind-dev liblz4-dev pahole lz4 unzip python3 rsync libxml2-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          sudo apt-get install -y --no-install-recommends ccache bc bison flex build-essential libssl-dev libelf-dev libdw-dev libzstd-dev zlib1g-dev libncurses-dev libcap-dev libunwind-dev liblz4-dev pahole lz4 unzip python3 rsync libxml2-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          echo "CPU=$(nproc) | profile=$PROFILE" | tee -a "$GITHUB_STEP_SUMMARY"
+          df -h .
+      - name: 复用同一配置的 Clang 缓存
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: work/ccache
+          key: plk110-v1-${{ runner.arch }}-${{ hashFiles('config/tools.sha256') }}-${{ inputs.profile }}-${{ hashFiles('config/*.fragment', 'patches/*', 'scripts/*') }}
+          restore-keys: |
+            plk110-v1-${{ runner.arch }}-${{ hashFiles('config/tools.sha256') }}-${{ inputs.profile }}-
       - name: 核对社区源码和工具链
-        run: bash scripts/prepare.sh
+        run: |
+          ccache -z
+          bash scripts/prepare.sh
       - name: 合并配置并检查容器功能及安全选项
         run: bash scripts/build.sh config
       - name: 编译 ARM64 Image 并校验 4K 头部
-        run: bash scripts/build.sh image
+        run: |
+          bash scripts/build.sh image
+          echo "Image stage: ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
+          cat dist/layout.txt >> "$GITHUB_STEP_SUMMARY"
       - name: 保存诊断信息
         if: always()
         run: |
+          if command -v ccache >/dev/null; then ccache -s | tee -a "$GITHUB_STEP_SUMMARY"; fi
           mkdir -p dist
           if test -s work/make.log; then tail -200 work/make.log > dist/build-tail.txt; fi
           df -h .
-      - name: 保存私有构建产物，不发布不刷机
+      - name: 仅保存公开实验产物（不可刷入）
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: plk110-ct1-${{ github.run_id }}-${{ github.run_attempt }}
+          name: plk110-${{ inputs.profile }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: dist/
           retention-days: 14
           compression-level: 1

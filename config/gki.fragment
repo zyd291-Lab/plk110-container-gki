@@ -22,5 +22,4 @@ CONFIG_SECURITY_SELINUX=y
 CONFIG_DEBUG_INFO_BTF=y
 CONFIG_IKCONFIG_PROC=y
 # Identify this custom build separately from the stock boot image.
-CONFIG_LOCALVERSION="-android16-6-plk110-ct1-4k"
 # CONFIG_LOCALVERSION_AUTO is not set
