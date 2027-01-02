@@ -519,8 +519,8 @@ static int queue_packet(int fd, int src, uint32_t *id)
             CHECK(pkt.hook == NF_INET_FORWARD);
             *id = pkt.packet_id;
             seen = true;
-        } else if (a->rta_type == NFQA_IFINDEX_PHYSIN || a->rta_type == NFQA_IFINDEX_PHYSOUT) {
-            uint32_t *port = a->rta_type == NFQA_IFINDEX_PHYSIN ? &in : &out;
+        } else if (a->rta_type == NFQA_IFINDEX_PHYSINDEV || a->rta_type == NFQA_IFINDEX_PHYSOUTDEV) {
+            uint32_t *port = a->rta_type == NFQA_IFINDEX_PHYSINDEV ? &in : &out;
             CHECK(!*port && RTA_PAYLOAD(a) == sizeof(*port));
             memcpy(port, RTA_DATA(a), sizeof(*port));
         }
