@@ -80,6 +80,10 @@ if [[ $1 == config ]]; then
     if ! grep -Fqx "$line" out/.config; then echo "::error::Missing $line"; failed=1; fi
   done < <(grep -hE '^(CONFIG_|# CONFIG_)' "${fragments[@]}")
   python3 "$root/scripts/verify-profile.py" "$PROFILE" out/.config
+  case "$PROFILE" in
+    ct11bpx|ct11set|ct11recent|ct11svc|ct11ipvs|ct11vlan|ct11edge)
+      python3 "$root/tools/service_config.py" "$PROFILE" out/.config ;;
+  esac
   exit "$failed"
 fi
 if [[ $1 == binder ]]; then
