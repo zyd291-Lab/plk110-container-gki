@@ -312,6 +312,23 @@ static int v2_pids_visible(void)
     return err ? -1 : found;
 }
 
+// cgroup_kill_sb only kills roots with an empty child list. A successful
+// rmdir does not imply that css_free_rwork_fn has retired the child yet.
+static int legacy_root_only(void)
+{
+    FILE *f = fopen("/proc/cgroups", "r");
+    if (!f)
+        return -1;
+    char line[256];
+    int id, groups, enabled, ready = -1;
+    while (fgets(line, sizeof(line), f)) {
+        if (sscanf(line, "pids %d %d %d", &id, &groups, &enabled) == 3 && id && enabled)
+            ready = groups == 1;
+    }
+    fclose(f);
+    return ready;
+}
+
 static int pids_rebind(void)
 {
     CHECK(!unshare(CLONE_NEWNS));
@@ -342,7 +359,14 @@ static int pids_rebind(void)
         CHECK(child == -1 && errno == EAGAIN);
         CHECK(!put("/legacy/cgroup.procs", "0\n"));
         CHECK(!read_count("/legacy/one/pids.current", 0));
-        CHECK(!rmdir("/legacy/one") && !umount("/legacy"));
+        CHECK(legacy_root_only() == 0);
+        CHECK(!rmdir("/legacy/one"));
+        for (int n = 0; legacy_root_only() == 0; n++) {
+            CHECK(n < 500);
+            usleep(10000);
+        }
+        CHECK(legacy_root_only() == 1);
+        CHECK(!umount("/legacy"));
         for (int n = 0; v2_pids_visible() == 0; n++) {
             CHECK(n < 200);
             usleep(10000);

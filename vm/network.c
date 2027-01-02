@@ -124,15 +124,15 @@ static int setup6(const char *peer, int host, int *fd)
 {
     *fd = socket(AF_INET6, SOCK_DGRAM, 0);
     CHECK(*fd >= 0);
-    char path[128];
-    snprintf(path, sizeof(path), "/proc/sys/net/ipv6/conf/%s/accept_dad", peer);
-    int knob = open(path, O_WRONLY);
-    CHECK(knob >= 0 && write(knob, "0\n", 2) == 2 && !close(knob));
     struct sockaddr_in6 ip = address6(host);
     struct in6_ifreq req = {.ifr6_addr = ip.sin6_addr, .ifr6_prefixlen = 64,
                             .ifr6_ifindex = if_nametoindex(peer)};
     CHECK(req.ifr6_ifindex > 0 && !ioctl(*fd, SIOCSIFADDR, &req));
-    CHECK(!bind(*fd, (void *)&ip, sizeof(ip)));
+    // Address assignment can return before duplicate address detection.
+    for (int n = 0; bind(*fd, (void *)&ip, sizeof(ip)); n++) {
+        CHECK(errno == EADDRNOTAVAIL && n < 150);
+        usleep(20000);
+    }
     struct timeval timeout = {.tv_sec = 2};
     CHECK(!setsockopt(*fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)));
     return 0;
