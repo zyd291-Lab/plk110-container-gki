@@ -149,6 +149,67 @@ static int storage(void)
     return 0;
 }
 
+// Use a separate tmpfs mount as the old root. initramfs itself cannot be pivoted.
+static int rootfs_init(void)
+{
+    alarm(20);
+    CHECK(getpid() == 1 && getppid() == 0);
+    CHECK(!unshare(CLONE_NEWNS | CLONE_NEWIPC | CLONE_NEWNET));
+    CHECK(!chroot("/stage") && !chdir("/merged"));
+    CHECK(!mkdir("oldroot", 0700));
+    CHECK(!syscall(SYS_pivot_root, ".", "oldroot"));
+    CHECK(!chdir("/") && !umount2("/oldroot", MNT_DETACH) && !rmdir("/oldroot"));
+    CHECK(access("/lower", F_OK) < 0 && errno == ENOENT);
+    CHECK(!mount("proc", "/proc", "proc", 0, NULL));
+    char buf[16];
+    CHECK(readlink("/proc/self", buf, sizeof(buf)) == 1 && buf[0] == '1');
+    CHECK(!unlink("/obsolete"));
+    CHECK(!unlink("/cache/base") && !rmdir("/cache") && !mkdir("/cache", 0700));
+    CHECK(access("/cache/base", F_OK) < 0 && errno == ENOENT);
+    int fd = open("/cache/fresh", O_WRONLY | O_CREAT | O_EXCL, 0600);
+    CHECK(fd >= 0 && write(fd, "ok", 2) == 2 && !close(fd));
+    CHECK(!umount("/proc"));
+    return 0;
+}
+
+static int layered_root(void)
+{
+    CHECK(!unshare(CLONE_NEWNS | CLONE_NEWPID));
+    CHECK(!mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL));
+    CHECK(!mkdir("/stage", 0700));
+    CHECK(!mount("tmpfs", "/stage", "tmpfs", MS_NODEV | MS_NOSUID, "size=16m"));
+    CHECK(!chdir("/stage"));
+    const char *dirs[] = {"lower", "lower/proc", "lower/cache", "upper", "work", "merged"};
+    for (size_t i = 0; i < sizeof(dirs)/sizeof(dirs[0]); ++i)
+        CHECK(!mkdir(dirs[i], 0700));
+    const char *files[] = {"lower/obsolete", "lower/cache/base"};
+    for (int i = 0; i < 2; ++i) {
+        int fd = open(files[i], O_WRONLY | O_CREAT | O_EXCL, 0600);
+        CHECK(fd >= 0 && write(fd, "base", 4) == 4 && !close(fd));
+    }
+    const char *opts = "lowerdir=/stage/lower,upperdir=/stage/upper,workdir=/stage/work";
+    CHECK(!mount("overlay", "merged", "overlay", 0, opts));
+    pid_t pid = fork();
+    if (!pid)
+        _exit(rootfs_init());
+    CHECK(child_ok(pid));
+    CHECK(!umount("merged"));
+    CHECK(!mount("overlay", "merged", "overlay", MS_RDONLY, opts));
+    CHECK(access("merged/obsolete", F_OK) < 0 && errno == ENOENT);
+    CHECK(access("merged/cache/base", F_OK) < 0 && errno == ENOENT);
+    char data[8];
+    int fd = open("merged/cache/fresh", O_RDONLY);
+    CHECK(fd >= 0 && read(fd, data, sizeof(data)) == 2 && !memcmp(data, "ok", 2) && !close(fd));
+    CHECK(open("merged/cache/fresh", O_WRONLY) < 0 && errno == EROFS);
+    for (int i = 0; i < 2; ++i) {
+        fd = open(files[i], O_RDONLY);
+        CHECK(fd >= 0 && read(fd, data, sizeof(data)) == 4 && !memcmp(data, "base", 4) && !close(fd));
+    }
+    CHECK(!umount("merged") && !chdir("/") && !umount("/stage") && !rmdir("/stage"));
+    puts("PLK_ROOT pivot=1 pid1=1 hidden=2 lower_intact=2 persisted=1 readonly=1");
+    return 0;
+}
+
 static int cgroups(void)
 {
     CHECK(!unshare(CLONE_NEWNS));
@@ -575,6 +636,7 @@ int main(void)
     }
     test("cgroup2", cgroups);
     if (!strncmp(PROFILE, "ct11", 4)) {
+        test("layered-root", layered_root);
         test("resource-limits", resource_limits);
         test("pids-limits", pids_limits);
         test("pids-race", pids_race);

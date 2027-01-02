@@ -14,11 +14,15 @@ def validate(profile, text, status):
     if profile != 'ct10b':
         expected[:0] = ['userns-map', 'pidns-proc', 'posix-ipc', 'binderfs-lifecycle', 'tmpfs-overlay-xattr']
     if profile.startswith('ct11'):
-        expected[-1:-1] = ['resource-limits', 'pids-limits', 'pids-race', 'pids-rebind', 'device-policy-v2', 'ipv4-nat', 'routed-nat', 'vxlan-isolation', 'tenant-links']
+        expected[-1:-1] = ['layered-root', 'resource-limits', 'pids-limits', 'pids-race', 'pids-rebind', 'device-policy-v2', 'ipv4-nat', 'routed-nat', 'vxlan-isolation', 'tenant-links']
         if text.splitlines().count('PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16') != 1:
             raise ValueError('missing PIDS accounting evidence')
     if profile in ('ct11set', 'ct11svc', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
         expected[-1:-1] = ['ipset-lifecycle', 'ipset-traffic']
+    roots = [s for s in markers if s.startswith('PLK_ROOT')]
+    root = 'PLK_ROOT pivot=1 pid1=1 hidden=2 lower_intact=2 persisted=1 readonly=1'
+    if roots != ([root] if 'layered-root' in expected else []):
+        raise ValueError('missing or inconsistent layered root evidence')
     limits = [s for s in markers if s.startswith('PLK_LIMIT')]
     budget = 'PLK_LIMIT cpu_throttled=1 memory_high=1 oom_kill=0 frozen=1 resumed=1 drained=1'
     if limits != ([budget] if 'resource-limits' in expected else []):
@@ -74,7 +78,7 @@ def validate(profile, text, status):
     if [s for s in markers if s.startswith(('PLK_NET', 'PLK_RULE', 'PLK_RECENT', 'PLK_MTU'))] != network:
         raise ValueError('bridge control/counters failed')
     if len(markers) != (3 + len(expected) + len(network) + len(sets) + len(masq)
-                        + len(limits) + len(ipvs) + len(tunnels) + len(links) + 3 * int(profile.startswith('ct11'))):
+                        + len(roots) + len(limits) + len(ipvs) + len(tunnels) + len(links) + 3 * int(profile.startswith('ct11'))):
         raise ValueError('unexpected or duplicate guest marker')
     if markers[-1] != f'PLK_DONE {profile} failures=0':
         raise ValueError('guest did not finish cleanly')

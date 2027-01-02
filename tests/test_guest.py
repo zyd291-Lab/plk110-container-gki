@@ -14,7 +14,8 @@ def trace(profile):
     lines.append('PLK_CONTROLLERS cpuset cpu io memory' + (' pids' if profile.startswith('ct11') else ''))
     lines.append('PLK_TEST cgroup2 PASS')
     if profile.startswith('ct11'):
-        lines.extend(['PLK_LIMIT cpu_throttled=1 memory_high=1 oom_kill=0 frozen=1 resumed=1 drained=1',
+        lines.extend(['PLK_ROOT pivot=1 pid1=1 hidden=2 lower_intact=2 persisted=1 readonly=1', 'PLK_TEST layered-root PASS',
+                      'PLK_LIMIT cpu_throttled=1 memory_high=1 oom_kill=0 frozen=1 resumed=1 drained=1',
                       'PLK_TEST resource-limits PASS', 'PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16', 'PLK_TEST pids-limits PASS',
                       'PLK_RACE rounds=32 denied=32 permitted=32 migrations=160 drained=32', 'PLK_TEST pids-race PASS',
                       'PLK_REBIND busy=4 legacy_denied=4 restored=4', 'PLK_TEST pids-rebind PASS',
@@ -46,6 +47,15 @@ def trace(profile):
 
 
 class GuestChecks(unittest.TestCase):
+    def test_layered_root(self):
+        log = trace('ct11svc')
+        marker = next(s for s in log.splitlines() if s.startswith('PLK_ROOT'))
+        with redirect_stdout(io.StringIO()):
+            for bad in ['', marker + '\n' + marker, marker.replace('hidden=2', 'hidden=1'),
+                        marker.replace('lower_intact=2', 'lower_intact=0'), marker.replace('readonly=1', 'readonly=0')]:
+                with self.assertRaisesRegex(ValueError, 'layered root'):
+                    validate('ct11svc', log.replace(marker, bad), 0)
+
     def test_markers(self):
         with redirect_stdout(io.StringIO()):
             for p in ['ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11ipvs', 'ct11vlan', 'ct11edge']:
