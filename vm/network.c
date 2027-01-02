@@ -783,3 +783,87 @@ int routed_nat(void)
     puts("PLK_MASQ translated=3 restored=3 bypass=3");
     return 0;
 }
+
+// Two namespaces share one veth underlay. Both VXLANs use the same outer
+// addresses and UDP port. Only the VNI selects the receiving overlay.
+static struct sockaddr_in inner_ip(int host, int segment)
+{
+    struct sockaddr_in addr = address(host);
+    addr.sin_addr.s_addr = htonl(0x0a6e0000u + 256 * segment + host);
+    return addr;
+}
+
+static int overlay_socket(const char *underlay, int host, int segment, int *out)
+{
+    struct request r = {.hdr.nlmsg_len = NLMSG_LENGTH(sizeof(r.link)),
+                        .hdr.nlmsg_flags = NLM_F_CREATE | NLM_F_EXCL};
+    const char *name = segment ? "vx111" : "vx110";
+    unsigned dev = if_nametoindex(underlay), id = 110 + segment;
+    unsigned short port = htons(4789);
+    struct in_addr local = address(host).sin_addr, remote = address(3-host).sin_addr;
+    CHECK(dev);
+    attr(&r, IFLA_IFNAME, name, strlen(name)+1);
+    struct rtattr *info = attr(&r, IFLA_LINKINFO, NULL, 0);
+    attr(&r, IFLA_INFO_KIND, "vxlan", sizeof("vxlan"));
+    struct rtattr *data = attr(&r, IFLA_INFO_DATA, NULL, 0);
+    attr(&r, IFLA_VXLAN_ID, &id, sizeof(id));
+    attr(&r, IFLA_VXLAN_LINK, &dev, sizeof(dev));
+    attr(&r, IFLA_VXLAN_LOCAL, &local, sizeof(local));
+    attr(&r, IFLA_VXLAN_GROUP, &remote, sizeof(remote));
+    attr(&r, IFLA_VXLAN_PORT, &port, sizeof(port));
+    finish(&r, data);
+    finish(&r, info);
+    CHECK(!submit(&r));
+
+    int fd = socket(AF_INET, SOCK_DGRAM, 0), yes = 1;
+    struct sockaddr_in bind_addr = inner_ip(host, segment);
+    CHECK(fd >= 0 && !assign4(fd, name, bind_addr));
+    CHECK(!setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, name, strlen(name)+1));
+    CHECK(!setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &yes, sizeof(yes)));
+    bind_addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    CHECK(!bind(fd, (void *)&bind_addr, sizeof(bind_addr)));
+    *out = fd;
+    return 0;
+}
+
+int vxlan_test(void)
+{
+    CHECK(!unshare(CLONE_NEWNET));
+    int left = open("/proc/self/ns/net", O_RDONLY | O_CLOEXEC);
+    CHECK(left >= 0 && !create_link("west", "east"));
+    CHECK(!unshare(CLONE_NEWNET));
+    int right = open("/proc/self/ns/net", O_RDONLY | O_CLOEXEC);
+    CHECK(right >= 0 && !setns(left, CLONE_NEWNET));
+    CHECK(!configure_link("east", IFLA_NET_NS_FD, right));
+    int sockets[2][2];
+    for (int side = 0; side < 2; side++) {
+        if (side)
+            CHECK(!setns(right, CLONE_NEWNET));
+        const char *link = side ? "east" : "west";
+        int fd = socket(AF_INET, SOCK_DGRAM, 0);
+        CHECK(fd >= 0 && !assign4(fd, link, address(1+side)));
+        close(fd);
+        for (int seg = 0; seg < 2; seg++)
+            CHECK(!overlay_socket(link, 1+side, seg, &sockets[side][seg]));
+    }
+    for (int i = 0; i < 8; i++) {
+        int side = i % 2, seg = (i / 2) % 2, msg = 11000 + i, got = 0;
+        int tx = sockets[side][seg], *rx = sockets[1-side];
+        struct sockaddr_in dst = inner_ip(2-side, seg), seen;
+        if (i >= 4)
+            dst.sin_addr.s_addr = htonl(INADDR_BROADCAST);
+        CHECK(sendto(tx, &msg, sizeof(msg), 0, (void *)&dst, sizeof(dst)) == sizeof(msg));
+        struct pollfd ready[] = {{rx[seg], POLLIN, 0}, {rx[1-seg], POLLIN, 0}};
+        CHECK(poll(ready, 2, 2500) == 1 && ready[0].revents == POLLIN);
+        socklen_t len = sizeof(seen);
+        CHECK(recvfrom(rx[seg], &got, sizeof(got), MSG_TRUNC, (void *)&seen, &len) == sizeof(got));
+        CHECK(got == msg && seen.sin_addr.s_addr == inner_ip(1+side, seg).sin_addr.s_addr);
+        CHECK(seen.sin_port == dst.sin_port && poll(ready, 2, 80) == 0);
+    }
+    for (int side = 0; side < 2; side++)
+        for (int seg = 0; seg < 2; seg++)
+            close(sockets[side][seg]);
+    close(left); close(right);
+    puts("PLK_VXLAN vnis=2 unicast=4 broadcast=4 cross_delivery=0");
+    return 0;
+}

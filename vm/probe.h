@@ -29,3 +29,4 @@ static inline bool service_stack(void)
 }
 int set_traffic(void);
 int routed_nat(void);
+int vxlan_test(void);

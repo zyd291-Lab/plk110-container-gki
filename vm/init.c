@@ -482,6 +482,7 @@ int main(void)
         test("device-policy-v2", device_policy);
         test("ipv4-nat", nat_test);
         test("routed-nat", routed_nat);
+        test("vxlan-isolation", vxlan_test);
     }
     if (!strcmp(PROFILE, "ct11set") || service_stack()) {
         test("ipset-lifecycle", ipset_test);

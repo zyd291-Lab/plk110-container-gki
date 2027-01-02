@@ -18,7 +18,8 @@ def trace(profile):
                       'PLK_RACE rounds=32 denied=32 permitted=32 migrations=160 drained=32', 'PLK_TEST pids-race PASS',
                       'PLK_REBIND busy=4 legacy_denied=4 restored=4', 'PLK_TEST pids-rebind PASS',
                       'PLK_TEST device-policy-v2 PASS', 'PLK_TEST ipv4-nat PASS',
-                      'PLK_MASQ translated=3 restored=3 bypass=3', 'PLK_TEST routed-nat PASS'])
+                      'PLK_MASQ translated=3 restored=3 bypass=3', 'PLK_TEST routed-nat PASS',
+                      'PLK_VXLAN vnis=2 unicast=4 broadcast=4 cross_delivery=0', 'PLK_TEST vxlan-isolation PASS'])
     if profile in ('ct11set', 'ct11svc', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
         lines.extend(['PLK_TEST ipset-lifecycle PASS', 'PLK_SET probes=6 drops=2 delivered=4 removed=2',
                       'PLK_TEST ipset-traffic PASS'])
@@ -62,6 +63,7 @@ class GuestChecks(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             for p, key in [('ct11bpx', 'device-policy-v2'), ('ct11p', 'delivered=2'), ('ct11bp', 'accepted=1'), ('ct11bp', 'drained=32'),
                            ('ct11bp', 'PLK_RACE'), ('ct10ip', 'match=physdev'), ('ct10ip', 'src=2'),
+                           ('ct11svc', 'cross_delivery=0'), ('ct11set', 'unicast=4'), ('ct11p', 'broadcast=4'),
                            ('ct11bpx', 'restored=4'), ('ct11bpx', 'ipv6=2'), ('ct11r', 'busy=4'),
                            ('ct11bp', 'df_rejected=2'), ('ct11bp', 'ipv4_reassembled=2'),
                            ('ct11svc', 'bypass=3'), ('ct11bpx', 'translated=3'), ('ct11svc', 'removed=2'), ('ct11set', 'probes=6'), ('ct11edge', 'bridge-vlan'), ('ct11ipvs', 'ipvs-services'), ('ct11svc', 'entries=1'), ('ct11set', 'ipset-lifecycle'),
