@@ -39,6 +39,11 @@ def validate(profile, text, status):
         oki = ['PLK_OKI vectors=14 invalid=6 cycles=256 restored=256']
         clamps[-1:-1] = [f'PLK_CLAMP min={value} max=512' for value in
                          (508, 184, 184, 244, 508, 122, 400, 400, 500, 122, 400, 122, 512, 500, 256)]
+        for value in (184, 400, 500, 400):
+            clamps[-1:-1] = [f'PLK_CLAMP min={value} max=512', 'PLK_CLAMP min=256 max=512']
+    render = ['PLK_RENDER windows=4 end=1 native=1 expired=1 background=1'] if profile == 'ct11oki' else []
+    if [s for s in markers if s.startswith('PLK_RENDER')] != render:
+        raise ValueError('missing renderer session evidence')
     if [s for s in markers if s.startswith('PLK_OKI')] != oki:
         raise ValueError('missing or inconsistent Qualcomm frame-window checks')
     handoff = ['PLK_COLOROS simulated=8 restored=8 heartbeat_timeout=1'] if profile in ('ct11gki', 'ct11oki') else []
@@ -116,7 +121,7 @@ def validate(profile, text, status):
     if [s for s in markers if s.startswith(('PLK_NET', 'PLK_RULE', 'PLK_RECENT', 'PLK_MTU'))] != network:
         raise ValueError('bridge control/counters failed')
     if len(markers) != (3 + len(expected) + len(network) + len(sets) + len(masq)
-                        + len(oki) + len(handoff) + len(scene) + len(clamps) + len(queued) + len(roots) + len(limits) + len(ipvs) + len(tunnels) + len(links) + 3 * int(profile.startswith('ct11'))):
+                        + len(render) + len(oki) + len(handoff) + len(scene) + len(clamps) + len(queued) + len(roots) + len(limits) + len(ipvs) + len(tunnels) + len(links) + 3 * int(profile.startswith('ct11'))):
         raise ValueError('unexpected or duplicate guest marker')
     if markers[-1] != f'PLK_DONE {profile} failures=0':
         raise ValueError('guest did not finish cleanly')

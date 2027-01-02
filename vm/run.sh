@@ -7,7 +7,12 @@ root="$RUNNER_TEMP/guest"
 mkdir -p "$root"/{dev,sys,proc}
 extra=''
 if [[ $PROFILE == ct11gki || $PROFILE == ct11oki ]]; then
-  extra=module.sig_enforce=1
+  # TTYAMA0 is shared with the guest kernel. Keep warnings and errors, not
+  # asynchronous KERN_INFO network teardown messages inside test markers.
+  extra='module.sig_enforce=1 loglevel=5'
+  if [[ $PROFILE == ct11oki ]]; then
+    python3 -B -m vm.oki > "$root/oki.replay"
+  fi
   python3 -B -m vm.coloros > "$root/coloros.replay"
   python3 -B -m tools.gki_sample "$root/libarc4.ko"
 fi

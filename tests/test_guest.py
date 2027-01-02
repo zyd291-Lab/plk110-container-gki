@@ -70,12 +70,25 @@ def trace(profile):
     if profile == 'ct11oki':
         lines[-2:-2] = [f'PLK_CLAMP min={v} max=512' for v in
                         [508, 184, 184, 244, 508, 122, 400, 400, 500, 122, 400, 122, 512, 500, 256]] + [
+                            'PLK_CLAMP min=184 max=512', 'PLK_CLAMP min=256 max=512',
+                            'PLK_CLAMP min=400 max=512', 'PLK_CLAMP min=256 max=512',
+                            'PLK_CLAMP min=500 max=512', 'PLK_CLAMP min=256 max=512',
+                            'PLK_CLAMP min=400 max=512', 'PLK_CLAMP min=256 max=512',
+                            'PLK_RENDER windows=4 end=1 native=1 expired=1 background=1',
                             'PLK_OKI vectors=14 invalid=6 cycles=256 restored=256']
     lines.append(f'PLK_DONE {profile} failures=0')
     return '\n'.join(lines)
 
 
 class GuestChecks(unittest.TestCase):
+    def test_interleaved_serial_is_not_a_pass(self):
+        log = trace('ct11oki')
+        with redirect_stdout(io.StringIO()):
+            for corrupted in (log.replace('min=122 max=1024', 'min=122 max=1024[ 1.2] port1: left allmulticast mode'),
+                              log + '\nWARNING: CPU: 1'):
+                with self.assertRaises(ValueError):
+                    validate('ct11oki', corrupted, 0)
+
     def test_layered_root(self):
         log = trace('ct11svc')
         marker = next(s for s in log.splitlines() if s.startswith('PLK_ROOT'))
@@ -105,7 +118,7 @@ class GuestChecks(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             for p, key in [('ct11bpx', 'device-policy-v2'), ('ct11p', 'delivered=2'), ('ct11bp', 'accepted=1'), ('ct11bp', 'drained=32'),
                            ('ct11bp', 'PLK_RACE'), ('ct10ip', 'match=physdev'), ('ct10ip', 'src=2'),
-                           ('ct11oki', 'restored=256'), ('ct11oki', 'min=184'), ('ct11gki', 'heartbeat_timeout=1'), ('ct11gki', 'min=337'), ('ct11frame', 'restored=5'), ('ct11frame', 'min=508'), ('ct11fit', 'max=512'), ('ct11tail', 'physical_pairs=4'), ('ct11svc', 'reinjected=2'), ('ct11svc', 'macvlan-bridge'), ('ct11set', 'ipvlan-l2'), ('ct11bp', 'reverse=4'),
+                           ('ct11oki', 'windows=4'), ('ct11oki', 'restored=256'), ('ct11oki', 'min=184'), ('ct11gki', 'heartbeat_timeout=1'), ('ct11gki', 'min=337'), ('ct11frame', 'restored=5'), ('ct11frame', 'min=508'), ('ct11fit', 'max=512'), ('ct11tail', 'physical_pairs=4'), ('ct11svc', 'reinjected=2'), ('ct11svc', 'macvlan-bridge'), ('ct11set', 'ipvlan-l2'), ('ct11bp', 'reverse=4'),
                            ('ct11svc', 'cross_delivery=0'), ('ct11set', 'unicast=4'), ('ct11p', 'broadcast=4'),
                            ('ct11bpx', 'restored=4'), ('ct11bpx', 'ipv6=2'), ('ct11r', 'busy=4'),
                            ('ct11bp', 'df_rejected=2'), ('ct11bp', 'ipv4_reassembled=2'),

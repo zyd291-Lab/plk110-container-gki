@@ -448,6 +448,18 @@ static int oki_window(void)
         CHECK(!scene_write(original) && !verify_clamp(256, 512, false));
     }
     CHECK(!check_clamp(256, 512));
+    static const int wanted[] = {184, 400, 500, 400};
+    char line[96];
+    f = fopen("/oki.replay", "r");
+    CHECK(f);
+    for (size_t i = 0; i < sizeof(wanted)/sizeof(*wanted); i++) {
+        CHECK(fgets(line, sizeof(line), f) && !strncmp(line, "frame-qcom ", 11));
+        CHECK(!scene_write(line) && !check_clamp(wanted[i], 512));
+        CHECK(fgets(line, sizeof(line), f) && !strcmp(line, "restore\n"));
+        CHECK(!scene_write(original) && !check_clamp(256, 512));
+    }
+    CHECK(fgetc(f) == EOF && feof(f) && !fclose(f));
+    puts("PLK_RENDER windows=4 end=1 native=1 expired=1 background=1");
     puts("PLK_OKI vectors=14 invalid=6 cycles=256 restored=256");
     return 0;
 }
