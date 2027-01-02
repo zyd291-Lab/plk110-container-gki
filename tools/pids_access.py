@@ -42,13 +42,20 @@ def inventory(root, paths):
     return found
 
 
-def check(root):
+PRIVATE = {**REVIEWED,
+    'include/linux/cgroup-defs.h': 'df502d55c8cb3850489f77e55756ed0cc342cae0a41300b1997134e2e950335c',
+    'kernel/cgroup/cgroup-v1.c': '3c6e8f1e93c473ab3cd89aa48db713743af1154380397651e484a6d161e59eed',
+    'kernel/cgroup/cgroup.c': 'c8d0718a56cc3d92573e109545f1a3da8a39451964c14b389b5777c4efb8cc60',
+}
+
+
+def check(root, reviewed=REVIEWED):
     def git(*args):
         return subprocess.check_output(['git', '-C', root, *args], text=True)
 
     if git('rev-parse', 'HEAD^{tree}').strip() != TREE:
         raise ValueError('unreviewed kernel tree')
-    for path, expected in REVIEWED.items():
+    for path, expected in reviewed.items():
         if hashlib.sha256((root / path).read_bytes()).hexdigest() != expected:
             raise ValueError('re-audit split storage and lifetime: ' + path)
     paths = git('grep', '--untracked', '-IlzE', r'\b(subsys|nr_dying_subsys|e_cset_node|e_csets)\b',
@@ -57,4 +64,4 @@ def check(root):
 
 
 if __name__ == '__main__':
-    check(Path(sys.argv[1]))
+    check(Path(sys.argv[1]), PRIVATE if sys.argv[2:] == ['ct11priv'] else REVIEWED)

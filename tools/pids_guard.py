@@ -42,7 +42,7 @@ def verify_arrays(types, width):
 
 def main(report, image):
     profile = (report / 'profile.txt').read_text().strip()
-    if profile not in ('ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
+    if profile not in ('ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11priv', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
         raise ValueError('not a PIDS experiment')
     _, imports, exports = binder_matrix.load(report)
     split = profile != 'ct11r'
@@ -62,12 +62,15 @@ def main(report, image):
         print('Unadapted negative control: not an ABI candidate')
         return
     extra = shapes['cgroup_kmi_ext_info']
-    if extra != (56, (('freezer', 0, 0), ('pids_state', 192, 0),
+    if profile == 'ct11priv':
+        if extra != (24, (('freezer', 0, 0),)):
+            raise ValueError('freezer layout changed')
+    elif extra != (56, (('freezer', 0, 0), ('pids_state', 192, 0),
                       ('nr_dying_pids', 256, 0), ('pids_csets', 320, 0))):
         raise ValueError('extension layout changed')
-    if profile in ('ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
+    if profile in ('ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11priv', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
         snapshot = bridge_layout.read(image, prefix=True)
-        expected = TAIL if profile == 'ct11tail' else merge_guard.BRIDGE
+        expected = TAIL if profile in ('ct11tail', 'ct11priv') else merge_guard.BRIDGE
         net = merge_guard.digest(snapshot) == expected
         print('Bridge matches profile reference:', net)
         for key, shape in sorted(snapshot[0].items()):

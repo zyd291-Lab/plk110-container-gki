@@ -1,0 +1,106 @@
+diff --git a/include/linux/cgroup-defs.h b/include/linux/cgroup-defs.h
+--- a/include/linux/cgroup-defs.h
++++ b/include/linux/cgroup-defs.h
+@@ -450,17 +450,21 @@
+ 		 */
+ 		u64 frozen_nsec;
+ 	} freezer;
+-
++};
++/*
++ * Hide the definition of struct cgroup_kmi_ext_info from the ABI so that it
++ * can be modified to accommodate additional backports in the future.
++ */
++ANDROID_KABI_DECLONLY(cgroup_kmi_ext_info);
++
++/* Core-owned storage; only the original freezer object is public. */
++struct plk_group_store {
++	struct cgroup_kmi_ext_info base;
+ 	/* Parallel slot for pids_cgrp_id, live through the final RCU release. */
+ 	struct cgroup_subsys_state __rcu *pids_state;
+ 	int nr_dying_pids;
+ 	struct list_head pids_csets;
+ };
+-/*
+- * Hide the definition of struct cgroup_kmi_ext_info from the ABI so that it
+- * can be modified to accommodate additional backports in the future.
+- */
+-ANDROID_KABI_DECLONLY(cgroup_kmi_ext_info);
+ 
+ struct cgroup {
+ 	/* self css with NULL ->ss, points back to this cgroup */
+diff --git a/kernel/cgroup/cgroup-v1.c b/kernel/cgroup/cgroup-v1.c
+--- a/kernel/cgroup/cgroup-v1.c
++++ b/kernel/cgroup/cgroup-v1.c
+@@ -1232,14 +1232,14 @@
+ 	{
+ 		struct plk_legacy_root {
+ 			struct cgroup_root root;
+-			struct cgroup_kmi_ext_info extra;
++			struct plk_group_store extra;
+ 		} *store;
+ 
+ 		store = kzalloc(sizeof(*store), GFP_KERNEL);
+ 		if (!store)
+ 			return -ENOMEM;
+ 		root = &store->root;
+-		root->cgrp.kmi_ext_info = &store->extra;
++		root->cgrp.kmi_ext_info = &store->extra.base;
+ 	}
+ 
+ 	ctx->root = root;
+diff --git a/kernel/cgroup/cgroup.c b/kernel/cgroup/cgroup.c
+--- a/kernel/cgroup/cgroup.c
++++ b/kernel/cgroup/cgroup.c
+@@ -191,10 +191,19 @@
+ static DEFINE_PER_CPU(struct cgroup_rstat_cpu, cgrp_dfl_root_rstat_cpu);
+ 
+ /* the default hierarchy */
+-static struct cgroup_kmi_ext_info plk_default_ext;
++static_assert(sizeof(struct cgroup_kmi_ext_info) == 24);
++static_assert(offsetof(struct plk_group_store, base) == 0);
++static_assert(sizeof(struct plk_group_store) == 56);
++static struct plk_group_store plk_default_ext;
++
++static inline struct plk_group_store *plk_group(struct cgroup *cg)
++{
++	return container_of(cg->kmi_ext_info, struct plk_group_store, base);
++}
++
+ struct cgroup_root cgrp_dfl_root = {
+ 	.cgrp.rstat_cpu = &cgrp_dfl_root_rstat_cpu,
+-	.cgrp.kmi_ext_info = &plk_default_ext,
++	.cgrp.kmi_ext_info = &plk_default_ext.base,
+ };
+ EXPORT_SYMBOL_GPL(cgrp_dfl_root);
+ 
+@@ -267,17 +276,17 @@
+ static inline struct cgroup_subsys_state __rcu **plk_group_slot(struct cgroup *cg,
+ 							      int id)
+ {
+-	return id == pids_cgrp_id ? &cg->kmi_ext_info->pids_state : &cg->subsys[id];
++	return id == pids_cgrp_id ? &plk_group(cg)->pids_state : &cg->subsys[id];
+ }
+ 
+ static inline struct list_head *plk_sets(struct cgroup *cg, int id)
+ {
+-	return id == pids_cgrp_id ? &cg->kmi_ext_info->pids_csets : &cg->e_csets[id];
++	return id == pids_cgrp_id ? &plk_group(cg)->pids_csets : &cg->e_csets[id];
+ }
+ 
+ static inline int *plk_dying(struct cgroup *cg, int id)
+ {
+-	return id == pids_cgrp_id ? &cg->kmi_ext_info->nr_dying_pids :
++	return id == pids_cgrp_id ? &plk_group(cg)->nr_dying_pids :
+ 		&cg->nr_dying_subsys[id];
+ }
+ 
+@@ -5884,7 +5893,7 @@
+ 		goto out_stat_exit;
+ 	}
+ 	cgrp->kn = kn;
+-	cgrp->kmi_ext_info = kzalloc(sizeof(*cgrp->kmi_ext_info), GFP_KERNEL);
++	cgrp->kmi_ext_info = kzalloc(sizeof(struct plk_group_store), GFP_KERNEL);
+ 	if (!cgrp->kmi_ext_info) {
+ 		ret = -ENOMEM;
+ 		goto out_kernfs_remove;

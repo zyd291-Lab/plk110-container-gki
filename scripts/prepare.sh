@@ -38,7 +38,7 @@ for patch in "${patches[@]}"; do
   (cd "$root" && sha256sum "$patch") >> ../dist/source.txt
 done
 if [[ $PROFILE == ct11bp || $PROFILE == ct11p || $patch_profile == ct11bpx ]]; then
-  python3 "$root/tools/pids_access.py" common
+  python3 "$root/tools/pids_access.py" common "$PROFILE"
 fi
 if [[ $PROFILE == ct8fp || $PROFILE == ct8bp || $PROFILE == ct9* || $PROFILE == ct10* || $PROFILE == ct11bp || $patch_profile == ct11bpx ]]; then
   if git -C common grep -nE '(\.|->)hooks_bridge([^[:alnum:]_]|$)' -- include net; then
