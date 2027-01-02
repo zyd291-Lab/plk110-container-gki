@@ -11,6 +11,8 @@ else:
 # Public CT7I, Actions 53144938433.
 LAYOUT = '628edd0242aa2d5d26ccdc0fd45689518cdc74897aafa131cccdbbe9817e7725'
 NET = '5522b45b11874e9e3f2cae02e72fff0f6ace7888198bd19d5e06b3cf81342780'
+# CT11P original fields plus CT11SVC bridge-only fields appended at 1480 and 88.
+TAIL = '0593497be6ea4fac7f756609086e13cc99b72b348d1e9fa0346d248645e0a060'
 NAMES = ('css_set', 'cgroup', 'cgroup_root', 'cgroup_subsys_state')
 IDS = ('cpuset', 'cpu', 'cpuacct', 'io', 'memory', 'freezer', 'net_cls', 'net_prio', 'pids')
 ARRAYS = {'css_set': {'subsys', 'e_cset_node'}, 'cgroup': {'subsys', 'e_csets', 'nr_dying_subsys'}}
@@ -40,7 +42,7 @@ def verify_arrays(types, width):
 
 def main(report, image):
     profile = (report / 'profile.txt').read_text().strip()
-    if profile not in ('ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
+    if profile not in ('ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
         raise ValueError('not a PIDS experiment')
     _, imports, exports = binder_matrix.load(report)
     split = profile != 'ct11r'
@@ -63,10 +65,11 @@ def main(report, image):
     if extra != (56, (('freezer', 0, 0), ('pids_state', 192, 0),
                       ('nr_dying_pids', 256, 0), ('pids_csets', 320, 0))):
         raise ValueError('extension layout changed')
-    if profile in ('ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
+    if profile in ('ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
         snapshot = bridge_layout.read(image, prefix=True)
-        net = merge_guard.digest(snapshot) == merge_guard.BRIDGE
-        print('Bridge vs CT9BP:', net)
+        expected = TAIL if profile == 'ct11tail' else merge_guard.BRIDGE
+        net = merge_guard.digest(snapshot) == expected
+        print('Bridge matches profile reference:', net)
         for key, shape in sorted(snapshot[0].items()):
             print('Bridge shape', key, shape[0], merge_guard.digest(shape))
     else:

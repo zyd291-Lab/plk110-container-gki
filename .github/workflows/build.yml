@@ -5,7 +5,7 @@ on:
       profile:
         description: 'ct0 基线 / split 初筛 / refine 二轮分解及 CT6 / isolate 三轮拆分 / combine CT7 合并 / probe 网络对照 / bindercheck 同源模块 / rustp2 工具链 / rustkleaf 稳定标识 / bridgecheck 桥过滤拆分 / bridgefix 分离扩展 / integrate 合并 / pidscheck PIDS 对照 / services 服务网络三组 / edge IPVS 与网桥 VLAN'
         type: choice
-        options: [ct0, ct1, ct2, ct3, ct4p, ct4u, ct5m, ct5s, split, ct2b, ct2v, ct3p, ct3d, ct6, ct6f, refine, ct2m, ct2i, ct2x, ct6fs, ct6nat, ct6xt, isolate, ct7, ct7s, ct7i, ct7si, ct7ip, ct7l, ct7b, combine, probe, bindercheck, rustp2, rustkleaf, ct8f, ct8fp, ct8bp, bridgecheck, ct9f, ct9e, ct9p, ct9bp, bridgefix, ct10b, ct10i, ct10ip, integrate, ct11r, ct11p, ct11bp, ct11bpx, pidscheck, ct11set, ct11recent, ct11svc, services, ct11ipvs, ct11vlan, ct11edge, edge]
+        options: [ct0, ct1, ct2, ct3, ct4p, ct4u, ct5m, ct5s, split, ct2b, ct2v, ct3p, ct3d, ct6, ct6f, refine, ct2m, ct2i, ct2x, ct6fs, ct6nat, ct6xt, isolate, ct7, ct7s, ct7i, ct7si, ct7ip, ct7l, ct7b, combine, probe, bindercheck, rustp2, rustkleaf, ct8f, ct8fp, ct8bp, bridgecheck, ct9f, ct9e, ct9p, ct9bp, bridgefix, ct10b, ct10i, ct10ip, integrate, ct11r, ct11p, ct11bp, ct11bpx, pidscheck, ct11set, ct11recent, ct11svc, services, ct11ipvs, ct11vlan, ct11edge, ct11tail, edge]
         default: ct0
         required: true
 permissions:

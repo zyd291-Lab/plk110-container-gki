@@ -1,0 +1,49 @@
+diff --git a/net/bridge/br_private.h b/net/bridge/br_private.h
+--- a/net/bridge/br_private.h
++++ b/net/bridge/br_private.h
+@@ -503,13 +503,6 @@
+ 
+ 	struct rhashtable		fdb_hash_tbl;
+ 	struct list_head		port_list;
+-#if IS_ENABLED(CONFIG_BRIDGE_NETFILTER)
+-	union {
+-		struct rtable		fake_rtable;
+-		struct rt6_info		fake_rt6_info;
+-	};
+-	u32				metrics[RTAX_MAX];
+-#endif
+ 	u16				group_fwd_mask;
+ 	u16				group_fwd_mask_required;
+ 
+@@ -580,6 +573,13 @@
+ #endif
+ #if IS_ENABLED(CONFIG_BRIDGE_CFM)
+ 	struct hlist_head		mep_list;
++#endif
++#if IS_ENABLED(CONFIG_BRIDGE_NETFILTER)
++	union {
++		struct rtable		fake_rtable;
++		struct rt6_info		fake_rt6_info;
++	};
++	u32				metrics[RTAX_MAX];
+ #endif
+ };
+ 
+diff --git a/include/net/netfilter/nf_queue.h b/include/net/netfilter/nf_queue.h
+--- a/include/net/netfilter/nf_queue.h
++++ b/include/net/netfilter/nf_queue.h
+@@ -14,12 +14,12 @@
+ 	struct sk_buff		*skb;
+ 	unsigned int		id;
+ 	unsigned int		hook_index;	/* index in hook_entries->hook[] */
++	struct nf_hook_state	state;
++	u16			size; /* sizeof(entry) + saved route keys */
+ #if IS_ENABLED(CONFIG_BRIDGE_NETFILTER)
+ 	struct net_device	*physin;
+ 	struct net_device	*physout;
+ #endif
+-	struct nf_hook_state	state;
+-	u16			size; /* sizeof(entry) + saved route keys */
+ 
+ 	/* extra space to store route keys */
+ };

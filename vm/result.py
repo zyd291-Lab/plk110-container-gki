@@ -5,7 +5,7 @@ import sys
 
 
 def validate(profile, text, status):
-    if profile not in ('ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
+    if profile not in ('ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
         raise ValueError('unexpected profile')
     markers = [s for s in text.splitlines() if s.startswith('PLK_')]
     for s in markers:
@@ -17,7 +17,7 @@ def validate(profile, text, status):
         expected[-1:-1] = ['layered-root', 'resource-limits', 'pids-limits', 'pids-race', 'pids-rebind', 'device-policy-v2', 'ipv4-nat', 'routed-nat', 'vxlan-isolation', 'tenant-links']
         if text.splitlines().count('PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16') != 1:
             raise ValueError('missing PIDS accounting evidence')
-    if profile in ('ct11set', 'ct11svc', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
+    if profile in ('ct11set', 'ct11svc', 'ct11tail', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
         expected[-1:-1] = ['ipset-lifecycle', 'ipset-traffic']
     roots = [s for s in markers if s.startswith('PLK_ROOT')]
     root = 'PLK_ROOT pivot=1 pid1=1 hidden=2 lower_intact=2 persisted=1 readonly=1'
@@ -65,13 +65,13 @@ def validate(profile, text, status):
     if [s for s in markers if s.startswith('PLK_REBIND')] != (rebind if profile.startswith('ct11') else []):
         raise ValueError('unexpected or missing rebind evidence')
     filtering = int(profile not in ('ct7i', 'ct11r', 'ct11p'))
-    phys = int(profile in ('ct10ip', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11ipvs', 'ct11vlan', 'ct11edge'))
+    phys = int(profile in ('ct10ip', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11ipvs', 'ct11vlan', 'ct11edge'))
     match = 'physdev' if phys else 'ipv4'
     network = []
     for i in range(4):
         network.append(f'PLK_NET cycle={i} udp=32 forwarded={32 * filtering} physdev_registered={phys}')
         network.append(f'PLK_MTU cycle={i} ipv6=2 df_rejected=2 ipv4_reassembled=2')
-        if profile in ('ct11recent', 'ct11svc', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
+        if profile in ('ct11recent', 'ct11svc', 'ct11tail', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
             network.append(f'PLK_RECENT cycle={i} src={1 + i % 2} entries=1')
         network.append(f'PLK_RULE cycle={i} src={1 + i % 2} match={match} drops={filtering} '
                        f'accepted={filtering} delivered={2 - filtering}')
