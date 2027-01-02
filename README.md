@@ -282,3 +282,11 @@ python3 tools/sysvipc_delta.py path/to/ct7i/binder path/to/ct7si/binder
 - 等待 `cgroup.events` 确认冻结后发出请求，100 ms 内应无回复。解冻后必须读到正确应答，且进程正常退出、`pids.current` 从 1 回到 0。最后删除子组并撤销本次委派。
 
 [压力对照四组](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53256485108) 的 CT11BP、CT11P、CT11R、CT11BPX 均通过。两轮共 8 个来宾任务，覆盖 7 份不同镜像。CT11BPX 在两轮中重复通过。CT11R 的原厂符号冲突仍在，继续作为负对照。
+
+### 第 18 轮 · 容器根文件系统和可复现的源码补丁
+
+[四组服务网络镜像](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53262291796) 均通过新增的 CT11 根文件系统验证。来宾用 tmpfs 作为初始挂载点，在独立的 PID、挂载、IPC 和网络命名空间中由 PID 1 切换到 OverlayFS，卸载旧根并挂载 proc。删除一个底层文件、删除并重建一个非空目录的内容后，父进程重新以只读方式挂载同一套上下层。验证两处旧内容不可见、底层文件内容均保留、新文件内容可读、写打开返回 EROFS。该实验只覆盖同一次开机内的重挂载。
+
+运行 guest.yml 的 all 或 ct11svc 可取得 PLK110-CT11SVC-source。它将 0001、0003、0005 至 0009 合并为一份补丁，涉及 22 个文件。Git 索引按顺序应用七份补丁与一次应用合并补丁所得的树均为 `08be18dbe063397e3ea7a12c19d1117c242443cc`，反向应用恢复原树。配置片段随包附带，独立于 Git 树校验。与锁定镜像的构建提交 `1dc8bdd` 对照，补丁和两份配置片段均无改动。
+
+[全量复核 53262540425](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53262540425) 使用提交 `fc51bbc`，11 组锁定镜像与源码包任务全部通过。本轮复用了原有内核镜像，仅在云端重新编译测试程序。CT11R 仍是已知有冲突的对照。
