@@ -15,12 +15,16 @@ def trace(profile):
     if profile.startswith('ct11'):
         lines.extend(['PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16', 'PLK_TEST pids-limits PASS',
                       'PLK_RACE rounds=8 denied=8 permitted=8 migrations=24 drained=8', 'PLK_TEST pids-race PASS'])
+    if profile in ('ct11set', 'ct11svc'):
+        lines.append('PLK_TEST ipset-lifecycle PASS')
     delta = 0 if profile in ('ct7i', 'ct11p', 'ct11r') else 32
-    phys = int(profile in ('ct10ip', 'ct11bpx'))
+    phys = int(profile in ('ct10ip', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc'))
     rule = 'drops=1 accepted=1 delivered=1' if delta else 'drops=0 accepted=0 delivered=2'
     match = 'physdev' if phys else 'ipv4'
     for n, src in enumerate([1, 2, 1, 2]):
         lines.append(f'PLK_NET cycle={n} udp=32 forwarded={delta} physdev_registered={phys}')
+        if profile in ('ct11recent', 'ct11svc'):
+            lines.append(f'PLK_RECENT cycle={n} src={src} entries=1')
         lines.append(f'PLK_RULE cycle={n} src={src} match={match} {rule}')
     lines.extend(['PLK_TEST isolated-bridge PASS', f'PLK_DONE {profile} failures=0'])
     return '\n'.join(lines)
@@ -29,7 +33,7 @@ def trace(profile):
 class GuestChecks(unittest.TestCase):
     def test_markers(self):
         with redirect_stdout(io.StringIO()):
-            for p in ['ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp', 'ct11bpx']:
+            for p in ['ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc']:
                 validate(p, trace(p), 0)
 
     def test_fail_closed(self):
@@ -47,6 +51,7 @@ class GuestChecks(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             for p, key in [('ct11p', 'delivered=2'), ('ct11bp', 'accepted=1'), ('ct11bp', 'drained=8'),
                            ('ct11bp', 'PLK_RACE'), ('ct10ip', 'match=physdev'), ('ct10ip', 'src=2'),
+                           ('ct11svc', 'entries=1'), ('ct11set', 'ipset-lifecycle'),
                            ('ct11bp', 'drops=1'), ('ct11bp', 'forwarded=32')]:
                 with self.subTest(profile=p, key=key), self.assertRaises(ValueError):
                     validate(p, trace(p).replace(key, key+'0', 1), 0)

@@ -44,7 +44,13 @@ def check(profile, text):
     groups['ct11r'] = groups['ct11p'] = groups['ct7i'] | {'CGROUP_PIDS'}
     groups['ct11bpx'] = groups['ct10ip'] | {'CGROUP_PIDS'}
     groups['ct11bp'] = groups['ct10i'] | {'CGROUP_PIDS'}
+    sets = set('IP_SET IP_SET_HASH_IP IP_SET_HASH_NET IP_SET_HASH_IPPORT IP_SET_HASH_NETPORT NETFILTER_XT_SET'.split())
+    recent = {'NETFILTER_XT_MATCH_RECENT'}
+    groups['ct11set'] = groups['ct11bpx'] | sets
+    groups['ct11recent'] = groups['ct11bpx'] | recent
+    groups['ct11svc'] = groups['ct11bpx'] | sets | recent
     if profile.startswith('ct11'):
+        all_keys.update(sets | recent)
         all_keys.update({'CGROUP_DEBUG', 'CGROUP_MISC', 'CGROUP_RDMA', 'CGROUP_HUGETLB',
                          'CGROUP_PERF', 'NETFILTER_FAMILY_BRIDGE', 'NF_TABLES',
                          'BRIDGE_NF_EBTABLES', 'NF_CONNTRACK_BRIDGE'})
@@ -57,7 +63,7 @@ def check(profile, text):
         if 'CONFIG_XFRM=y' not in text.splitlines():
             raise ValueError(f'{profile}: missing XFRM')
         all_keys.update({'NET_TC_SKB_EXT', 'MPTCP', 'MCTP_FLOWS'})
-    if profile.startswith(('ct8', 'ct9', 'ct10')) or profile in ('ct11bp', 'ct11bpx'):
+    if profile.startswith(('ct8', 'ct9', 'ct10')) or profile in ('ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc'):
         all_keys.update({'NETFILTER_FAMILY_BRIDGE', 'BRIDGE_NF_EBTABLES',
                          'NF_TABLES', 'NF_CONNTRACK_BRIDGE'})
         for key in ('BRIDGE', 'NETFILTER', 'SKB_EXTENSIONS', 'NET_NS', *groups[profile]):

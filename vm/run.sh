@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && -d ${RUNNER_TEMP:?} ]]
-case ${PROFILE:?} in ct7i|ct10b|ct10i|ct10ip|ct11r|ct11p|ct11bp|ct11bpx) ;; *) exit 2;; esac
+case ${PROFILE:?} in ct7i|ct10b|ct10i|ct10ip|ct11r|ct11p|ct11bp|ct11bpx|ct11set|ct11recent|ct11svc) ;; *) exit 2;; esac
 release="6.12.69-android16-6-plk110-$PROFILE-4k"
 root="$RUNNER_TEMP/guest"
 mkdir -p "$root"/{dev,sys,proc}

@@ -323,8 +323,10 @@ int main(void)
         return 1;
     }
     container = strcmp(PROFILE, "ct10b") != 0;
-    bridge = !strncmp(PROFILE, "ct10", 4) || !strcmp(PROFILE, "ct11bp") || !strcmp(PROFILE, "ct11bpx");
-    physdev = !strcmp(PROFILE, "ct10ip") || !strcmp(PROFILE, "ct11bpx");
+    physdev = !strcmp(PROFILE, "ct10ip") || !strcmp(PROFILE, "ct11bpx") ||
+              !strcmp(PROFILE, "ct11set") || !strcmp(PROFILE, "ct11recent") ||
+              !strcmp(PROFILE, "ct11svc");
+    bridge = physdev || !strncmp(PROFILE, "ct10", 4) || !strcmp(PROFILE, "ct11bp");
     if (container) {
         test("userns-map", user_mapping);
         test("pidns-proc", pid_namespace);
@@ -337,6 +339,8 @@ int main(void)
         test("pids-limits", pids_limits);
         test("pids-race", pids_race);
     }
+    if (!strcmp(PROFILE, "ct11set") || !strcmp(PROFILE, "ct11svc"))
+        test("ipset-lifecycle", ipset_test);
     test("isolated-bridge", network);
     printf("PLK_DONE %s failures=%d\n", PROFILE, failures);
     sync();

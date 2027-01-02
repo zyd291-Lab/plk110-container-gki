@@ -5,7 +5,7 @@ import sys
 
 
 def validate(profile, text, status):
-    if profile not in ('ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp', 'ct11bpx'):
+    if profile not in ('ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc'):
         raise ValueError('unexpected profile')
     expected = ['cgroup2', 'isolated-bridge']
     if profile != 'ct10b':
@@ -14,6 +14,8 @@ def validate(profile, text, status):
         expected[-1:-1] = ['pids-limits', 'pids-race']
         if text.splitlines().count('PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16') != 1:
             raise ValueError('missing PIDS accounting evidence')
+    if profile in ('ct11set', 'ct11svc'):
+        expected.insert(-1, 'ipset-lifecycle')
     markers = [s for s in text.splitlines() if s.startswith('PLK_')]
     for s in markers:
         print(s[:300])
@@ -27,14 +29,16 @@ def validate(profile, text, status):
     if [s for s in markers if s.startswith('PLK_RACE')] != (race if profile.startswith('ct11') else []):
         raise ValueError('unexpected or missing contention evidence')
     filtering = int(profile not in ('ct7i', 'ct11r', 'ct11p'))
-    phys = int(profile in ('ct10ip', 'ct11bpx'))
+    phys = int(profile in ('ct10ip', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc'))
     match = 'physdev' if phys else 'ipv4'
     network = []
     for i in range(4):
         network.append(f'PLK_NET cycle={i} udp=32 forwarded={32 * filtering} physdev_registered={phys}')
+        if profile in ('ct11recent', 'ct11svc'):
+            network.append(f'PLK_RECENT cycle={i} src={1 + i % 2} entries=1')
         network.append(f'PLK_RULE cycle={i} src={1 + i % 2} match={match} drops={filtering} '
                        f'accepted={filtering} delivered={2 - filtering}')
-    if [s for s in markers if s.startswith(('PLK_NET', 'PLK_RULE'))] != network:
+    if [s for s in markers if s.startswith(('PLK_NET', 'PLK_RULE', 'PLK_RECENT'))] != network:
         raise ValueError('bridge control/counters failed')
     if markers[-1] != f'PLK_DONE {profile} failures=0':
         raise ValueError('guest did not finish cleanly')

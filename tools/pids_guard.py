@@ -40,7 +40,7 @@ def verify_arrays(types, width):
 
 def main(report, image):
     profile = (report / 'profile.txt').read_text().strip()
-    if profile not in ('ct11r', 'ct11p', 'ct11bp', 'ct11bpx'):
+    if profile not in ('ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc'):
         raise ValueError('not a PIDS experiment')
     _, imports, exports = binder_matrix.load(report)
     split = profile != 'ct11r'
@@ -63,7 +63,7 @@ def main(report, image):
     if extra != (56, (('freezer', 0, 0), ('pids_state', 192, 0),
                       ('nr_dying_pids', 256, 0), ('pids_csets', 320, 0))):
         raise ValueError('extension layout changed')
-    if profile in ('ct11bp', 'ct11bpx'):
+    if profile in ('ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc'):
         net = merge_guard.digest(bridge_layout.read(image, prefix=True)) == merge_guard.BRIDGE
     else:
         net = merge_guard.digest({k: shapes[k] for k in bridge_layout.WATCH}) == NET

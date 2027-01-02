@@ -10,6 +10,9 @@
 #include <linux/rtnetlink.h>
 #include <linux/veth.h>
 #include <linux/netfilter/xt_physdev.h>
+#include <linux/netfilter/xt_recent.h>
+#include <linux/netfilter/nfnetlink.h>
+#include <linux/netfilter/ipset/ip_set.h>
 #include <poll.h>
 #include <sched.h>
 #include <stdlib.h>
@@ -155,6 +158,69 @@ static int forward_count(int fd, unsigned long long *count, bool first)
     return 0;
 }
 
+static bool has_recent(void)
+{
+    return !strcmp(PROFILE, "ct11recent") || !strcmp(PROFILE, "ct11svc");
+}
+
+// Use the ipset netlink API in a private namespace. A negative test must
+// return the exact not-in-set code, never a generic protocol error.
+static int set_command(int fd, int cmd, const char *type, int host, int expected)
+{
+    struct request r = {.hdr = {.nlmsg_len = NLMSG_LENGTH(sizeof(struct nfgenmsg)),
+                              .nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK | NLM_F_EXCL,
+                              .nlmsg_type = (NFNL_SUBSYS_IPSET << 8) | cmd, .nlmsg_seq = cmd}};
+    struct nfgenmsg gen = {.nfgen_family = AF_INET, .version = NFNETLINK_V0};
+    memcpy(NLMSG_DATA(&r.hdr), &gen, sizeof(gen));
+    unsigned char protocol = IPSET_PROTOCOL, family = AF_INET, rev = 0;
+    attr(&r, IPSET_ATTR_PROTOCOL, &protocol, 1);
+    attr(&r, IPSET_ATTR_SETNAME, "lab", 4);
+    if (cmd == IPSET_CMD_CREATE) {
+        attr(&r, IPSET_ATTR_TYPENAME, type, strlen(type) + 1);
+        attr(&r, IPSET_ATTR_REVISION, &rev, 1);
+        attr(&r, IPSET_ATTR_FAMILY, &family, 1);
+    }
+    if (host) {
+        struct rtattr *data = attr(&r, IPSET_ATTR_DATA | NLA_F_NESTED, NULL, 0);
+        struct rtattr *ip = attr(&r, IPSET_ATTR_IP | NLA_F_NESTED, NULL, 0);
+        struct in_addr addr = address(host).sin_addr;
+        attr(&r, IPSET_ATTR_IPADDR_IPV4 | NLA_F_NET_BYTEORDER, &addr, sizeof(addr));
+        finish(&r, ip);
+        finish(&r, data);
+    }
+    struct sockaddr_nl kernel = {.nl_family = AF_NETLINK};
+    CHECK(sendto(fd, &r, r.hdr.nlmsg_len, 0, (void *)&kernel, sizeof(kernel)) == r.hdr.nlmsg_len);
+    struct { struct nlmsghdr hdr; struct nlmsgerr ack; } reply;
+    CHECK(recv(fd, &reply, sizeof(reply), 0) == sizeof(reply));
+    CHECK(reply.hdr.nlmsg_type == NLMSG_ERROR && reply.hdr.nlmsg_seq == r.hdr.nlmsg_seq);
+    if (reply.ack.error != expected)
+        fprintf(stderr, "PLK_ERROR ipset type=%s cmd=%d error=%d expected=%d\n",
+                type, cmd, reply.ack.error, expected);
+    CHECK(reply.ack.error == expected);
+    return 0;
+}
+
+int ipset_test(void)
+{
+    CHECK(!unshare(CLONE_NEWNET));
+    int fd = socket(AF_NETLINK, SOCK_RAW, NETLINK_NETFILTER);
+    CHECK(fd >= 0);
+    const char *types[] = {"hash:ip", "hash:net", "hash:ip,port", "hash:net,port"};
+    for (int i = 0; i < 4; i++) {
+        CHECK(!set_command(fd, IPSET_CMD_CREATE, types[i], 0, 0));
+        if (!i) {
+            CHECK(!set_command(fd, IPSET_CMD_ADD, types[i], 1, 0));
+            CHECK(!set_command(fd, IPSET_CMD_TEST, types[i], 1, 0));
+            CHECK(!set_command(fd, IPSET_CMD_TEST, types[i], 2, -IPSET_ERR_EXIST));
+            CHECK(!set_command(fd, IPSET_CMD_DEL, types[i], 1, 0));
+            CHECK(!set_command(fd, IPSET_CMD_TEST, types[i], 1, -IPSET_ERR_EXIST));
+        }
+        CHECK(!set_command(fd, IPSET_CMD_DESTROY, types[i], 0, 0));
+    }
+    close(fd);
+    return 0;
+}
+
 // Insert one UDP DROP rule into the fresh guest namespace. For PHYSDEV
 // match just the bridge ports, so IP address matching cannot mask a miss.
 static int install_drop(int fd, bool physdev, int src)
@@ -174,7 +240,9 @@ static int install_drop(int fd, bool physdev, int src)
 
     unsigned match = physdev ? XT_ALIGN(sizeof(struct xt_entry_match) +
                                        sizeof(struct xt_physdev_info)) : 0;
-    unsigned extra = sizeof(struct ipt_entry) + match + XT_ALIGN(sizeof(struct xt_standard_target));
+    unsigned recent = has_recent() ? XT_ALIGN(sizeof(struct xt_entry_match) +
+                                              sizeof(struct xt_recent_mtinfo)) : 0;
+    unsigned extra = recent + sizeof(struct ipt_entry) + match + XT_ALIGN(sizeof(struct xt_standard_target));
     struct ipt_replace *table = calloc(1, sizeof(*table) + info.size + extra);
     struct xt_counters counters[4] = {0};
     CHECK(table);
@@ -194,7 +262,7 @@ static int install_drop(int fd, bool physdev, int src)
     free(old);
     struct ipt_entry *rule = (void *)(base + off);
     rule->ip.proto = IPPROTO_UDP;
-    rule->target_offset = sizeof(*rule) + match;
+    rule->target_offset = sizeof(*rule) + match + recent;
     rule->next_offset = extra;
     if (physdev) {
         struct xt_entry_match *m = (void *)rule->elems;
@@ -210,6 +278,15 @@ static int install_drop(int fd, bool physdev, int src)
         rule->ip.src = address(src).sin_addr;
         rule->ip.dst = address(3 - src).sin_addr;
         rule->ip.smsk.s_addr = rule->ip.dmsk.s_addr = htonl(0xffffffffu);
+    }
+    if (recent) {
+        struct xt_entry_match *m = (void *)(rule->elems + match);
+        m->u.user.match_size = recent;
+        strcpy(m->u.user.name, "recent");
+        struct xt_recent_mtinfo *p = (void *)m->data;
+        strcpy(p->name, "plk");
+        p->check_set = XT_RECENT_SET;
+        p->side = XT_RECENT_SOURCE;
     }
     struct xt_standard_target *t = (void *)((char *)rule + rule->target_offset);
     t->target.u.user.target_size = XT_ALIGN(sizeof(*t));
@@ -239,6 +316,15 @@ static int direction_test(int fd, int left, int right, bool filtering, bool phys
     unsigned long long hits, accepted;
     CHECK(!forward_count(fd, &hits, true) && !forward_count(fd, &accepted, false));
     CHECK(hits == filtering && accepted == filtering);
+    if (has_recent()) {
+        FILE *list = fopen("/proc/net/xt_recent/plk", "r");
+        char line[1024], needle[48];
+        snprintf(needle, sizeof(needle), "src=192.0.2.%d ", src);
+        CHECK(list && fgets(line, sizeof(line), list) && strstr(line, needle));
+        CHECK(!fgets(line, sizeof(line), list) && feof(list));
+        fclose(list);
+        printf("PLK_RECENT cycle=%d src=%d entries=1\n", round, src);
+    }
     printf("PLK_RULE cycle=%d src=%d match=%s drops=%llu accepted=%llu delivered=%d\n",
            round, src, physdev ? "physdev" : "ipv4", hits, accepted, filtering ? 1 : 2);
     return 0;
@@ -263,9 +349,12 @@ static int cycle(bool filtering, bool physdev, int round)
     FILE *matches = fopen("/proc/net/ip_tables_matches", "r");
     CHECK(matches);
     char line[128];
-    bool found = false;
-    while (fgets(line, sizeof(line), matches))
+    bool found = false, set_match = false;
+    while (fgets(line, sizeof(line), matches)) {
         found |= !strcmp(line, "physdev\n");
+        set_match |= !strcmp(line, "set\n");
+    }
+    CHECK(set_match == (!strcmp(PROFILE, "ct11set") || !strcmp(PROFILE, "ct11svc")));
     fclose(matches);
     CHECK(found == physdev);
     int fd = socket(AF_INET, SOCK_RAW, IPPROTO_RAW);

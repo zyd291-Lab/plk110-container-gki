@@ -182,12 +182,12 @@ python3 tools/bridge_layout.py work/stock.btf dist/current/ct8bp/data/Image
 
 ### ARM64 虚拟机功能复核（仅 GitHub 临时运行器）
 
-手动选择 `guest.yml` 的 `all` 或单个对照。仅接受 `vm/source.py` 列出的本组织主分支、指定构建提交和首次运行的成功任务；检查 GitHub 产物摘要、内部清单、源码提交、工具链、ARM64 4K 头及实际来宾 release。不下载或加载手机模块。产物过期时停止，不会自动换成其他版本、触发重编或发布镜像。
+手动选择 `guest.yml` 的 `all`、`regression` 或单个对照。仅接受 `vm/source.py` 列出的本组织主分支、指定构建提交和首次运行的成功任务；检查 GitHub 产物摘要、内部清单、源码提交、工具链、ARM64 4K 头及实际来宾 release。不下载或加载手机模块。产物过期时停止，不会自动换成其他版本、触发重编或发布镜像。
 
 用 QEMU `virt` 的 TCG 模拟启动原始 Image 和临时静态 initramfs，无主机目录映射、外接网卡和虚拟磁盘。仅虚拟机使用 PL011 控制台收集输出，不改变手机内核或外设。测试程序只允许作为指定版本的来宾 PID 1 运行，不要在手机或宿主机直接执行。它不模拟 ColorOS、手机固件、真实驱动、AVB 或 Root。
 
-- CT7I、CT10I、CT10IP：用户和 PID 命名空间、独立 POSIX 消息队列、BinderFS 反复挂载及 OverlayFS 写时复制和 xattr。CT10B 不包含这组功能，不计作通过。
-- 各组：挂载 cgroup v2、创建空分组并记录可见控制器；不宣称支持 PIDS 或 v1 devices。每轮新建网络命名空间与两对 veth，桥接两个独立端点，四轮共 128 次双向 UDP 交付，对比 CT7I 与启用桥过滤配置的 IPv4 FORWARD 计数。CT10IP 另查 PHYSDEV 注册状态，不代替规则匹配测试。
+- CT7I、CT10I、CT10IP 及 CT11 各组的用户和 PID 命名空间、独立 POSIX 消息队列、BinderFS 反复挂载及 OverlayFS 写时复制和 xattr。CT10B 不包含这组功能，不计作通过。
+- 各组：挂载 cgroup v2、创建空分组并记录可见控制器；PIDS 专项仅在 CT11 运行，未测 v1 devices。每轮新建网络命名空间与两对 veth，桥接两个独立端点，四轮共 128 次双向 UDP 交付，对比 CT7I 与启用桥过滤配置的 IPv4 FORWARD 计数。CT10IP 另查 PHYSDEV 注册和端口规则命中。
 - 结果要求内核版本、逐项标识、每轮计数和关机退出码全部满足预期。编译成功或模拟器退出不能单独算通过。QEMU 耗时不作为真机性能、稳定性或功耗结论。
 
 ### CT11：PIDS 存储与运行语义对照（仅云端实验）
@@ -197,3 +197,34 @@ python3 tools/bridge_layout.py work/stock.btf dist/current/ct8bp/data/Image
 `0009` 保留既有 8 个控制器的编号及 5 个内联数组长度，给 PIDS 真实编号 8、总计 9 项。动态 css_set 的 PIDS 节点跟随同一分配与 RCU 生命周期，初始对象另设静态存储。cgroup 利用本树已有的 `cgroup_kmi_ext_info`（原为 `ANDROID_KABI_DECLONLY` 类型），将控制器状态、销毁计数和链表放在原 freezer 之后；子组按最终释放时机回收，另处理默认及 v1 根对象。没有新加 CRC 排除标记。哈希、比较、迁移、反向迭代和创建销毁都需要验证，不能据静态尺寸断言认定可靠。
 
 同一次构建使用 `tools/pids_guard.py` 对比 CT7I 的 ABI、编号和数组，并在独立 QEMU 来宾中测试真实 v2 层级限制。叶组限额 3、父组限额 1 时应拒绝 fork；父限额增至 2 应成功，并核对两级 `pids.current`、迁移后计数及组删除，重复 8 轮。静态或运行检查失败不互相覆盖；检查仍不涵盖全部调用方、并发、厂商模块、Android 实机、v1 重绑定或长期压力。严禁将实验镜像作为刷机成品。
+
+
+### CT11BPX 与第 14 轮回归
+
+`guest.yml` 的 `regression` 复用四个已锁定的旧镜像。运行 [53238708542](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53238708542) 使用提交 `821184c` 的新来宾程序，四组通过。以下计数均来自隔离 QEMU。
+
+| 组别 | PIDS 争用 | FORWARD 计数增量 | 规则类型 | 4 轮合计丢弃 / 收到 |
+| --- | --- | ---: | --- | --- |
+| CT11BP | 8 轮通过 | 128 | IPv4 地址 | 4 / 4 |
+| CT11P | 8 轮通过 | 0 | IPv4 地址，桥流量绕过 | 0 / 8 |
+| CT10I | 未配置 | 128 | IPv4 地址 | 4 / 4 |
+| CT10IP | 未配置 | 128 | PHYSDEV 桥端口 | 4 / 4 |
+
+每轮先验证 32 个 UDP 包双向交付，再在新建的网络命名空间中插入单向 DROP 规则，轮换源端口。表中最后一列仅统计插入后的两个探测包。PHYSDEV 只按实际进出桥端口和桥转发标志匹配。要求指定方向丢包、反向收到正确内容、规则及默认策略的计数各增加一次。无桥过滤组须双向交付且两个计数均为零。
+
+PIDS 每轮先将两个工作进程迁入限额 1 的同一叶组，核实迁移可以超限。再迁一个进程到兄弟组，解除叶组限制，让两者同时竞争父组剩余的一个名额。成功者的子进程在管道上等待，直到另一方收到 EAGAIN 且核对两叶及父组计数。所有进程退出后，三个计数必须回零并成功删组。同步起跑不保证两个系统调用在内核中实际重叠。
+
+`build.yml` 的单独选项 `ct11bpx` 在 CT11BP 上开启 `CONFIG_NETFILTER_XT_MATCH_PHYSDEV`，另改 release 便于追溯。沿用 CT11 的工具链、补丁序列、布局和导出检查。原 `pidscheck` 三组保持不变。新镜像由构建任务就地测试，不从其他分支下载。
+
+#### PIDS 访问和释放复查
+
+- 对固定社区树 `b34ba95b87be27e889c4e90818ed9b638347f226` 检索五个数组、任务访问器和控制器编号。对应用 0009 的配置，`tools/pids_access.py` 在准备阶段核对树、五份补丁后文件摘要和直接下标清单。代码改动后须重新审阅，不能仅更新摘要。
+- cpuset 的两处固定下标为 0，调度器的 CPU 下标为 1。debug.c 两处动态下标只在 CGROUP_DEBUG 启用时编译，此选项须保持关闭。工具目录不参与内核清单。BPF 自测 profiler.inc.h 按控制器总数遍历原数组，perf 工具也有直接取下标的代码，不能假定外部 BPF 程序或厂商模块的旧内联访问兼容。
+- 默认根的扩展是静态对象。v1 根与尾部扩展共同分配，建根失败和正常销毁都通过 cgroup_free_root 延迟释放。动态子组在建立链表前分配扩展，创建失败在 out_free_cgrp 回收，成功后在 css_free_rwork_fn 的非根路径释放。动态 css_set 的扩展与主体同一次分配，链接分配失败直接释放，正常路径随主体由 kfree_rcu 回收。
+- 以上静态复查和短时测试未覆盖低内存故障注入、v1/v2 重绑定压力、长期 RCU 回收、IPv6、NAT、签名或手机启动。不得据此刷机。
+
+[CT11BPX 构建 53238905158](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53238905158) 使用提交 `b0cc0e8`。合并配置与 CT11BP 仅差 PHYSDEV 和 release，9,921 项导出和 245 项同源 Binder 导入与 CT7I、CT10IP、CT11BP 相等，来宾争用与四轮桥端口规则检查通过。
+
+### 服务网络对照
+
+手动选择 `services` 并行构建 CT11SET、CT11RECENT、CT11SVC。三者沿用 CT11BPX 的补丁和检查。SET 新增 ipset 四类哈希表和 xt_set，来宾验证四类集合的创建销毁及 hash:ip 的增删、存在和不存在。RECENT 新增 xt_recent，在 PHYSDEV 匹配后记录源地址，核对每个新网络命名空间仅记入预期的一条。SVC 合并这两组。测试不涵盖完整集群、实际用户空间工具或手机网络。
