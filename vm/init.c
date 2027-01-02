@@ -472,6 +472,7 @@ int main(void)
         test("pids-race", pids_race);
         test("pids-rebind", pids_rebind);
         test("device-policy-v2", device_policy);
+        test("ipv4-nat", nat_test);
     }
     if (!strcmp(PROFILE, "ct11set") || !strcmp(PROFILE, "ct11svc"))
         test("ipset-lifecycle", ipset_test);

@@ -9,3 +9,4 @@
     return 1; } } while (0)
 int bridge_test(bool bridge, bool physdev);
 int ipset_test(void);
+int nat_test(void);

@@ -12,6 +12,7 @@
 #include <linux/ipv6.h>
 #include <linux/netfilter/xt_physdev.h>
 #include <linux/netfilter/xt_recent.h>
+#include <linux/netfilter/nf_nat.h>
 #include <linux/netfilter/nfnetlink.h>
 #include <linux/netfilter/ipset/ip_set.h>
 #include <poll.h>
@@ -274,37 +275,35 @@ int ipset_test(void)
     return 0;
 }
 
-// Insert one UDP DROP rule into the fresh guest namespace. For PHYSDEV
-// match just the bridge ports, so IP address matching cannot mask a miss.
-static int install_drop(int fd, bool physdev, int src)
+// Insert a rule before the default policy in a pristine guest table.
+static int insert_rule(int fd, const char *name, unsigned hook, unsigned extra,
+                       struct ipt_replace **out)
 {
-    struct ipt_getinfo info = {.name = "filter"};
+    struct ipt_getinfo info = {0};
+    snprintf(info.name, sizeof(info.name), "%s", name);
     socklen_t len = sizeof(info);
     CHECK(!getsockopt(fd, IPPROTO_IP, IPT_SO_GET_INFO, &info, &len));
-    unsigned off = info.hook_entry[NF_INET_FORWARD];
-    CHECK(info.num_entries == 4 && info.size <= 65536 && off < info.size);
-    CHECK(off == info.underflow[NF_INET_FORWARD]);
+    CHECK(hook < NF_INET_NUMHOOKS && (info.valid_hooks & (1u << hook)));
+    CHECK(info.num_entries == 1u + (unsigned)__builtin_popcount(info.valid_hooks));
+    unsigned off = info.hook_entry[hook];
+    CHECK(info.size <= 65536 && off < info.size);
+    CHECK(off == info.underflow[hook]);
     len = sizeof(struct ipt_get_entries) + info.size;
     struct ipt_get_entries *old = calloc(1, len);
     CHECK(old);
-    strcpy(old->name, "filter");
+    strcpy(old->name, info.name);
     old->size = info.size;
     CHECK(!getsockopt(fd, IPPROTO_IP, IPT_SO_GET_ENTRIES, old, &len));
 
-    unsigned match = physdev ? XT_ALIGN(sizeof(struct xt_entry_match) +
-                                       sizeof(struct xt_physdev_info)) : 0;
-    unsigned recent = has_recent() ? XT_ALIGN(sizeof(struct xt_entry_match) +
-                                              sizeof(struct xt_recent_mtinfo)) : 0;
-    unsigned extra = recent + sizeof(struct ipt_entry) + match + XT_ALIGN(sizeof(struct xt_standard_target));
     struct ipt_replace *table = calloc(1, sizeof(*table) + info.size + extra);
-    struct xt_counters counters[4] = {0};
+
     CHECK(table);
-    strcpy(table->name, "filter");
+    strcpy(table->name, info.name);
     table->valid_hooks = info.valid_hooks;
     table->num_entries = info.num_entries + 1;
     table->size = info.size + extra;
     table->num_counters = info.num_entries;
-    table->counters = counters;
+
     for (int i = 0; i < NF_INET_NUMHOOKS; i++) {
         table->hook_entry[i] = info.hook_entry[i] + (info.hook_entry[i] > off ? extra : 0);
         table->underflow[i] = info.underflow[i] + (info.underflow[i] >= off ? extra : 0);
@@ -313,6 +312,33 @@ static int install_drop(int fd, bool physdev, int src)
     memcpy(base, old->entrytable, off);
     memcpy(base + off + extra, (char *)old->entrytable + off, info.size - off);
     free(old);
+    *out = table;
+    return 0;
+}
+
+static int commit_rule(int fd, struct ipt_replace *table)
+{
+    struct xt_counters counters[NF_INET_NUMHOOKS + 1] = {0};
+    CHECK(table->num_counters <= NF_INET_NUMHOOKS + 1);
+    table->counters = counters;
+    CHECK(!setsockopt(fd, IPPROTO_IP, IPT_SO_SET_REPLACE, table, sizeof(*table) + table->size));
+    free(table);
+    return 0;
+}
+
+// Insert one UDP DROP rule into the fresh guest namespace. For PHYSDEV
+// match just the bridge ports, so IP address matching cannot mask a miss.
+static int install_drop(int fd, bool physdev, int src)
+{
+    unsigned match = physdev ? XT_ALIGN(sizeof(struct xt_entry_match) +
+                                       sizeof(struct xt_physdev_info)) : 0;
+    unsigned recent = has_recent() ? XT_ALIGN(sizeof(struct xt_entry_match) +
+                                              sizeof(struct xt_recent_mtinfo)) : 0;
+    unsigned extra = recent + sizeof(struct ipt_entry) + match + XT_ALIGN(sizeof(struct xt_standard_target));
+    struct ipt_replace *table;
+    CHECK(!insert_rule(fd, "filter", NF_INET_FORWARD, extra, &table));
+    char *base = (char *)table->entries;
+    unsigned off = table->hook_entry[NF_INET_FORWARD];
     struct ipt_entry *rule = (void *)(base + off);
     rule->ip.proto = IPPROTO_UDP;
     rule->target_offset = sizeof(*rule) + match + recent;
@@ -344,8 +370,63 @@ static int install_drop(int fd, bool physdev, int src)
     struct xt_standard_target *t = (void *)((char *)rule + rule->target_offset);
     t->target.u.user.target_size = XT_ALIGN(sizeof(*t));
     t->verdict = -NF_DROP - 1;
-    CHECK(!setsockopt(fd, IPPROTO_IP, IPT_SO_SET_REPLACE, table, sizeof(*table) + table->size));
-    free(table);
+    return commit_rule(fd, table);
+}
+
+// Exercise local IPv4 NAT inside a new, loopback-only namespace. Check the
+// original tuple on the return path and a non-matching destination too.
+int nat_test(void)
+{
+    CHECK(!unshare(CLONE_NEWNET));
+    CHECK(!configure_link("lo", 0, 0));
+    int fd = socket(AF_INET, SOCK_RAW, IPPROTO_RAW);
+    CHECK(fd >= 0);
+    unsigned target = XT_ALIGN(sizeof(struct xt_entry_target) +
+                               sizeof(struct nf_nat_ipv4_multi_range_compat));
+    struct ipt_replace *table;
+    CHECK(!insert_rule(fd, "nat", NF_INET_LOCAL_OUT, sizeof(struct ipt_entry) + target, &table));
+    struct ipt_entry *rule = (void *)((char *)table->entries + table->hook_entry[NF_INET_LOCAL_OUT]);
+    rule->ip.proto = IPPROTO_UDP;
+    rule->ip.dst.s_addr = htonl(0x7f000002u);
+    rule->ip.dmsk.s_addr = htonl(0xffffffffu);
+    rule->target_offset = sizeof(*rule);
+    rule->next_offset = sizeof(*rule) + target;
+    struct xt_entry_target *t = (void *)rule->elems;
+    t->u.user.target_size = target;
+    strcpy(t->u.user.name, "REDIRECT");
+    struct nf_nat_ipv4_multi_range_compat *mr = (void *)t->data;
+    mr->rangesize = 1;
+    mr->range[0].flags = NF_NAT_RANGE_PROTO_SPECIFIED;
+    mr->range[0].min.udp.port = mr->range[0].max.udp.port = htons(17662);
+    CHECK(!commit_rule(fd, table));
+    close(fd);
+    for (int i = 0; i < 2; i++) {
+        int client = socket(AF_INET, SOCK_DGRAM, 0), server = socket(AF_INET, SOCK_DGRAM, 0);
+        CHECK(client >= 0 && server >= 0);
+        struct timeval timeout = {.tv_sec = 2};
+        CHECK(!setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)));
+        CHECK(!setsockopt(server, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)));
+        struct sockaddr_in dest = {.sin_family = AF_INET, .sin_port = htons(17661),
+                                   .sin_addr.s_addr = htonl(i ? INADDR_LOOPBACK : 0x7f000002u)};
+        struct sockaddr_in local = {.sin_family = AF_INET, .sin_port = htons(i ? 17661 : 17662),
+                                    .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+        CHECK(!bind(server, (void *)&local, sizeof(local)));
+        CHECK(!connect(client, (void *)&dest, sizeof(dest)));
+        for (int n = 0; n < 3; n++) {
+            int msg = n + 10 * i, reply = -1;
+            struct sockaddr_in peer;
+            socklen_t len = sizeof(peer);
+            CHECK(send(client, &msg, sizeof(msg), 0) == sizeof(msg));
+            CHECK(recvfrom(server, &reply, sizeof(reply), 0, (void *)&peer, &len) == sizeof(reply));
+            CHECK(reply == msg);
+            reply++;
+            CHECK(sendto(server, &reply, sizeof(reply), 0, (void *)&peer, len) == sizeof(reply));
+            CHECK(recvfrom(client, &reply, sizeof(reply), 0, (void *)&peer, &len) == sizeof(reply));
+            CHECK(reply == msg + 1 && peer.sin_addr.s_addr == dest.sin_addr.s_addr &&
+                  peer.sin_port == dest.sin_port);
+        }
+        close(server); close(client);
+    }
     return 0;
 }
 

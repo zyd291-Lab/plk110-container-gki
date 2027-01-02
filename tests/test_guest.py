@@ -16,7 +16,7 @@ def trace(profile):
         lines.extend(['PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16', 'PLK_TEST pids-limits PASS',
                       'PLK_RACE rounds=8 denied=8 permitted=8 migrations=24 drained=8', 'PLK_TEST pids-race PASS',
                       'PLK_REBIND busy=4 legacy_denied=4 restored=4', 'PLK_TEST pids-rebind PASS',
-                      'PLK_TEST device-policy-v2 PASS'])
+                      'PLK_TEST device-policy-v2 PASS', 'PLK_TEST ipv4-nat PASS'])
     if profile in ('ct11set', 'ct11svc'):
         lines.append('PLK_TEST ipset-lifecycle PASS')
     delta = 0 if profile in ('ct7i', 'ct11p', 'ct11r') else 32
