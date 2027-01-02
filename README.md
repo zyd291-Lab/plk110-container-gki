@@ -272,3 +272,13 @@ python3 tools/sysvipc_delta.py path/to/ct7i/binder path/to/ct7si/binder
 - [CT11SVC 全量重编 53252829843](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53252829843) 使用 `174e3d5`。配置、镜像、同源 Binder、布局和隔离来宾检查均通过。
 - [三组重编 53251155227](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53251155227) 使用 `bc47e78`。启用来宾回环接口后，两组 IPVS 的 TCP、UDP 后端增删和读回均通过。三组来宾均通过，三组构建仍因静态差异失败，继续隔离。
 - [最终镜像回归 53253013944](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53253013944) 使用 `31ec4d7`。42 项单测通过，11 份锁定镜像合计 132 个来宾测试通过。复用的 CT11SVC 仍来自 53241784121，独立重编没有改动镜像白名单。
+
+### 第 17 轮 · 容器资源限制
+
+[服务网络四组](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53256261776) 使用提交 `014334f` 的测试程序。CT11BPX、CT11SET、CT11RECENT、CT11SVC 全部通过。测试仅在 GitHub 托管的 ARM64 模拟来宾内执行，沿用第 16 轮的镜像摘要。
+
+- 在空的 cgroup v2 子组同时启用 CPU、内存和进程限制。单个子进程使用 4 MiB 匿名页，软阈值 2 MiB、硬上限 16 MiB。检查 `memory.events` 中 `high` 增加、`oom_kill` 为零。没有主动触发内存耗尽。
+- 每 20 ms 分配 5 ms CPU 时间，累计至少 75 ms 进程 CPU 时间，再读取 `cpu.stat` 验证实际发生节流。该测试不衡量真机性能或配额精度。
+- 等待 `cgroup.events` 确认冻结后发出请求，100 ms 内应无回复。解冻后必须读到正确应答，且进程正常退出、`pids.current` 从 1 回到 0。最后删除子组并撤销本次委派。
+
+[压力对照四组](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53256485108) 的 CT11BP、CT11P、CT11R、CT11BPX 均通过。两轮共 8 个来宾任务，覆盖 7 份不同镜像。CT11BPX 在两轮中重复通过。CT11R 的原厂符号冲突仍在，继续作为负对照。
