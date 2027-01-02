@@ -11,7 +11,7 @@ def validate(profile, text, status):
     if profile != 'ct10b':
         expected[:0] = ['userns-map', 'pidns-proc', 'posix-ipc', 'binderfs-lifecycle', 'tmpfs-overlay-xattr']
     if profile.startswith('ct11'):
-        expected[-1:-1] = ['pids-limits', 'pids-race', 'pids-rebind']
+        expected[-1:-1] = ['pids-limits', 'pids-race', 'pids-rebind', 'device-policy-v2']
         if text.splitlines().count('PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16') != 1:
             raise ValueError('missing PIDS accounting evidence')
     if profile in ('ct11set', 'ct11svc'):

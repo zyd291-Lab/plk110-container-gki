@@ -4,6 +4,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <mqueue.h>
+#include <linux/bpf.h>
+#include <sys/syscall.h>
 #include <sched.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -378,6 +380,54 @@ static int pids_rebind(void)
     return 0;
 }
 
+// A private v2 subtree restricts new device opens in a child. Existing
+// console descriptors remain usable for reporting errors to PID 1.
+static int null_ok(void)
+{
+    int fd = open("/dev/plk-null", O_WRONLY);
+    CHECK(fd >= 0 && write(fd, "x", 1) == 1 && !close(fd));
+    return 0;
+}
+
+static int device_policy(void)
+{
+    CHECK(!unshare(CLONE_NEWNS));
+    CHECK(!mount("none", "/cg", "cgroup2", 0, NULL));
+    CHECK(!mknod("/dev/plk-null", S_IFCHR | 0600, makedev(1, 3)));
+    CHECK(!mkdir("/cg/devices", 0700) && !mkdir("/cg/devices/leaf", 0700));
+    int group = open("/cg/devices", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    CHECK(group >= 0);
+    // A return value of zero denies device access in this subtree.
+    struct bpf_insn deny[] = {
+        {.code = BPF_ALU64 | BPF_MOV | BPF_K, .dst_reg = BPF_REG_0, .imm = 0},
+        {.code = BPF_JMP | BPF_EXIT}
+    };
+    union bpf_attr prog = {
+        .prog_type = BPF_PROG_TYPE_CGROUP_DEVICE,
+        .insn_cnt = sizeof(deny) / sizeof(deny[0]),
+        .insns = (unsigned long)deny,
+        .license = (unsigned long)"GPL"
+    };
+    int fd = syscall(SYS_bpf, BPF_PROG_LOAD, &prog, sizeof(prog));
+    CHECK(fd >= 0);
+    union bpf_attr link = {.target_fd = group, .attach_bpf_fd = fd,
+                           .attach_type = BPF_CGROUP_DEVICE};
+    CHECK(!put("/cg/devices/leaf/cgroup.procs", "0\n"));
+    CHECK(!null_ok());
+    CHECK(!syscall(SYS_bpf, BPF_PROG_ATTACH, &link, sizeof(link)));
+    CHECK(open("/dev/plk-null", O_WRONLY) == -1 && errno == EPERM);
+    CHECK(!put("/cg/cgroup.procs", "0\n"));
+    CHECK(!null_ok());
+    CHECK(!syscall(SYS_bpf, BPF_PROG_DETACH, &link, sizeof(link)));
+    CHECK(!put("/cg/devices/leaf/cgroup.procs", "0\n"));
+    CHECK(!null_ok());
+    CHECK(!put("/cg/cgroup.procs", "0\n"));
+    close(fd); close(group);
+    CHECK(!rmdir("/cg/devices/leaf") && !rmdir("/cg/devices"));
+    CHECK(!unlink("/dev/plk-null") && !umount("/cg"));
+    return 0;
+}
+
 static int network(void)
 {
     return bridge_test(bridge, physdev);
@@ -421,6 +471,7 @@ int main(void)
         test("pids-limits", pids_limits);
         test("pids-race", pids_race);
         test("pids-rebind", pids_rebind);
+        test("device-policy-v2", device_policy);
     }
     if (!strcmp(PROFILE, "ct11set") || !strcmp(PROFILE, "ct11svc"))
         test("ipset-lifecycle", ipset_test);

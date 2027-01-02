@@ -15,7 +15,8 @@ def trace(profile):
     if profile.startswith('ct11'):
         lines.extend(['PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16', 'PLK_TEST pids-limits PASS',
                       'PLK_RACE rounds=8 denied=8 permitted=8 migrations=24 drained=8', 'PLK_TEST pids-race PASS',
-                      'PLK_REBIND busy=4 legacy_denied=4 restored=4', 'PLK_TEST pids-rebind PASS'])
+                      'PLK_REBIND busy=4 legacy_denied=4 restored=4', 'PLK_TEST pids-rebind PASS',
+                      'PLK_TEST device-policy-v2 PASS'])
     if profile in ('ct11set', 'ct11svc'):
         lines.append('PLK_TEST ipset-lifecycle PASS')
     delta = 0 if profile in ('ct7i', 'ct11p', 'ct11r') else 32
@@ -51,7 +52,7 @@ class GuestChecks(unittest.TestCase):
 
     def test_regression_rejects_false_pass(self):
         with redirect_stdout(io.StringIO()):
-            for p, key in [('ct11p', 'delivered=2'), ('ct11bp', 'accepted=1'), ('ct11bp', 'drained=8'),
+            for p, key in [('ct11bpx', 'device-policy-v2'), ('ct11p', 'delivered=2'), ('ct11bp', 'accepted=1'), ('ct11bp', 'drained=8'),
                            ('ct11bp', 'PLK_RACE'), ('ct10ip', 'match=physdev'), ('ct10ip', 'src=2'),
                            ('ct11bpx', 'restored=4'), ('ct11bpx', 'ipv6=2'), ('ct11r', 'busy=4'),
                            ('ct11bp', 'df_rejected=2'), ('ct11bp', 'ipv4_reassembled=2'),
