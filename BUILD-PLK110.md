@@ -9,6 +9,14 @@
 - 运行器用 `tools/gki_cert.py` 校验 Google 发布的 16372235 ARM64 4K Image.gz 摘要、版本及公开 X.509 证书指纹，生成 `work/common/out/gki-16372235.pem`。不更换构建签名私钥，不接受任意证书或向手机安装证书。内核通过内建可信密钥环同时信任该构建签名者，信任范围是该证书签名的模块，非单个文件。
 - `ct11gki-module-policy` 保存实际 modpost 的受保护导出与许可导入表、内核及配置摘要、内嵌的额外公开证书。QEMU 单独启用 `module.sig_enforce=1`，验证强制签名生效后用原始 Google system_dlkm 中的 `libarc4.ko` 做加载测试，不在手机执行。原厂 vendor 模块、早期启动顺序和游戏服务不在该测试范围。
 
+在手机本地以 OpenSSL 3 和 Python 读取已核验的公开小清单，分别传入同一成功任务的策略目录、Binder 报告、本地版本表目录和独立记录的 Image SHA256：
+
+```sh
+python3 -B -m tools.frame_modules policy binder work IMAGE_SHA256
+```
+
+仅对挂载分区匹配 Live build-id 的文件做策略判断；原始文件签名用固定 GKI 证书验证，活动状态不证明文件签名。区分内核和有签名的活动模块所提供的符号、未签名模块互相提供的符号。返回 2 表示检测到策略风险，3 表示仍有活动文件未覆盖，异常表示输入或验证失败。不能用来确认启动或替代 CRC 检查。本地清单及结果不得上传。
+
 ## 从 GitHub 免费标准运行器复现
 
 1. 在 `zyd291-Lab/plk110-container-gki` 的 Actions 中选 `build.yml`，分支 `ct11-regression`，`profile=ct11frame`。也可在该仓库已有权限的终端调用：

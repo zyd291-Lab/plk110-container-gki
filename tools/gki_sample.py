@@ -12,7 +12,10 @@ from vm.source import require
 if __name__ == '__main__':
     raw = fetch('system_dlkm_staging_archive.tar.gz')
     with tarfile.open(fileobj=io.BytesIO(raw), mode='r:gz') as archive:
-        module, = [m for m in archive if m.isfile() and Path(m.name).name == 'libarc4.ko']
+        # The archive includes both flattened and hierarchical layouts. Use
+        # the exact flattened Android system_dlkm path, never a basename match.
+        path = Path('flatten/lib/modules/libarc4.ko')
+        module, = [m for m in archive if m.isfile() and Path(m.name) == path]
         require(0 < module.size < 512 * 1024, 'module size')
         data = archive.extractfile(module).read()
     require(data.endswith(b'~Module signature appended~\n'), 'missing module signature')
