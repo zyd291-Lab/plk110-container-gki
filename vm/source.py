@@ -17,6 +17,21 @@ BUILDS = {'ct11set': SERVICES, 'ct11recent': SERVICES, 'ct11svc': SERVICES,
           'ct11bpx': BPX, 'ct7i': CTRL, 'ct10b': MERGE, 'ct10i': MERGE, 'ct10ip': MERGE,
           'ct11r': PIDS, 'ct11p': PIDS, 'ct11bp': PIDS}
 
+# Independently recorded from the build or the first verified guest run.
+IMAGES = {
+    'ct10b': '4a704025df8a2b953e81c674bbbbc272660ea7a08b5e6462d3fa5e0e662a8718',
+    'ct10i': '25aab34b4a3ba6d7af645e6cafcd3ac54dfadf375707d5c24e466931d504856a',
+    'ct10ip': 'a82bf7df1f2449bcf687226d92756087f2964e54dcacde1fe317ab636b564320',
+    'ct11bp': '5e14e3a772954ba79a40334fc2620ef6c9202b3a4545808706337c4134ef4738',
+    'ct11bpx': 'c980e56e653f3e571ac17a30fd0176574acdd82d2be06dda492a3d743065715a',
+    'ct11p': 'f07a61ca3abfcf8d7200ed0e095bcef2df71ecf8746ec2f68e182055fba6a51a',
+    'ct11r': '216ea62e9717833dbbe3b056e2cfcbc20c6fd77a0577aeafb38dd2292a401ad8',
+    'ct11recent': '97a724fe624b72b57318018a42d07156605199d713265145074d70092096e5d9',
+    'ct11set': '945a8884569577c0099d6880fc755a61abef97c40eb72f2b1731e58d1cca00b5',
+    'ct11svc': '4b2ebf5ce87bd38bd92fea067cf089d80f7282a6a62e9b78b3de6ea30f8bfc05',
+    'ct7i': 'e5e0f694fb24f9fc7ed719b26ab5f2cdb63722a6bedb0996e9ecba6805348831',
+}
+
 
 def require(ok, message):
     if not ok:
@@ -61,6 +76,7 @@ def unpack(archive, digest, profile, out):
         require('RUSTC_FORCE_RUSTC_VERSION=rustc-android' in checked('toolchain.txt').decode(), 'identity mode')
         image = checked('Image')
         require(image[56:60] == b'ARM\x64' and (image[24] & 6) == 2, 'not ARM64 4K')
+        require(checks['Image'] == IMAGES[profile], 'unexpected Image hash')
         print('PLK_IMAGE', profile, checks['Image'])
         with out.open('xb') as f:
             f.write(image)

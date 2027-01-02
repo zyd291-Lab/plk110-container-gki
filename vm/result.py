@@ -33,6 +33,9 @@ def validate(profile, text, status):
         raise ValueError(f'abnormal kernel or emulator status: {status}')
     if not markers or markers[0] != f'PLK_BOOT 6.12.69-android16-6-plk110-{profile}-4k':
         raise ValueError('wrong or missing guest boot marker')
+    controllers = 'PLK_CONTROLLERS cpuset cpu io memory' + (' pids' if profile.startswith('ct11') else '')
+    if [s for s in markers if s.startswith('PLK_CONTROLLERS')] != [controllers]:
+        raise ValueError('cgroup v2 controller list changed')
     if [s for s in markers if s.startswith('PLK_TEST ')] != [f'PLK_TEST {s} PASS' for s in expected]:
         raise ValueError('guest tests failed, missing or duplicated')
     race = ['PLK_RACE rounds=32 denied=32 permitted=32 migrations=160 drained=32']
@@ -54,6 +57,9 @@ def validate(profile, text, status):
                        f'accepted={filtering} delivered={2 - filtering}')
     if [s for s in markers if s.startswith(('PLK_NET', 'PLK_RULE', 'PLK_RECENT', 'PLK_MTU'))] != network:
         raise ValueError('bridge control/counters failed')
+    if len(markers) != (3 + len(expected) + len(network) + len(sets) + len(masq)
+                        + 3 * int(profile.startswith('ct11'))):
+        raise ValueError('unexpected or duplicate guest marker')
     if markers[-1] != f'PLK_DONE {profile} failures=0':
         raise ValueError('guest did not finish cleanly')
 

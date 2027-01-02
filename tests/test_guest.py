@@ -11,6 +11,7 @@ def trace(profile):
     if profile != 'ct10b':
         lines.extend('PLK_TEST ' + key + ' PASS' for key in
                      ('userns-map', 'pidns-proc', 'posix-ipc', 'binderfs-lifecycle', 'tmpfs-overlay-xattr'))
+    lines.append('PLK_CONTROLLERS cpuset cpu io memory' + (' pids' if profile.startswith('ct11') else ''))
     lines.append('PLK_TEST cgroup2 PASS')
     if profile.startswith('ct11'):
         lines.extend(['PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16', 'PLK_TEST pids-limits PASS',
@@ -66,6 +67,16 @@ class GuestChecks(unittest.TestCase):
                            ('ct11bp', 'drops=1'), ('ct11bp', 'forwarded=32')]:
                 with self.subTest(profile=p, key=key), self.assertRaises(ValueError):
                     validate(p, trace(p).replace(key, key+'0', 1), 0)
+
+    def test_no_extra_or_inconsistent_markers(self):
+        with redirect_stdout(io.StringIO()):
+            for p in ['ct11svc', 'ct7i']:
+                original = trace(p)
+                for bad in [original.replace('cpu io', 'io'), original.replace('PLK_DONE', 'PLK_UNKNOWN\nPLK_DONE'),
+                            original.replace('PLK_TEST cgroup2 PASS', 'PLK_DONE fake failures=1\nPLK_TEST cgroup2 PASS'),
+                            original.replace('PLK_DONE', 'PLK_PIDS scopes=0\nPLK_DONE')]:
+                    with self.assertRaises(ValueError):
+                        validate(p, bad, 0)
 
     def test_source_scope(self):
         good = dict(id=MERGE[0], head_sha=MERGE[1], run_attempt=1, event='workflow_dispatch',
