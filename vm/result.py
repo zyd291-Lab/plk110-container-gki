@@ -14,7 +14,7 @@ def validate(profile, text, status):
     if profile != 'ct10b':
         expected[:0] = ['userns-map', 'pidns-proc', 'posix-ipc', 'binderfs-lifecycle', 'tmpfs-overlay-xattr']
     if profile.startswith('ct11'):
-        expected[-1:-1] = ['pids-limits', 'pids-race', 'pids-rebind', 'device-policy-v2', 'ipv4-nat', 'routed-nat', 'vxlan-isolation']
+        expected[-1:-1] = ['pids-limits', 'pids-race', 'pids-rebind', 'device-policy-v2', 'ipv4-nat', 'routed-nat', 'vxlan-isolation', 'tenant-links']
         if text.splitlines().count('PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16') != 1:
             raise ValueError('missing PIDS accounting evidence')
     if profile in ('ct11set', 'ct11svc', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
@@ -22,6 +22,10 @@ def validate(profile, text, status):
     masq = [s for s in text.splitlines() if s.startswith('PLK_MASQ')]
     if masq != (['PLK_MASQ translated=3 restored=3 bypass=3'] if 'routed-nat' in expected else []):
         raise ValueError('unexpected or missing routed NAT counts')
+    links = [s for s in markers if s.startswith('PLK_LINK')]
+    types = ('macvlan-bridge', 'ipvlan-l2') if 'tenant-links' in expected else ()
+    if links != [f'PLK_LINK type={link} forward=4 reverse=4' for link in types]:
+        raise ValueError('unexpected or missing MACVLAN/IPVLAN traffic')
     tunnels = [s for s in text.splitlines() if s.startswith('PLK_VXLAN')]
     expected_tunnels = ['PLK_VXLAN vnis=2 unicast=4 broadcast=4 cross_delivery=0']
     if tunnels != (expected_tunnels if 'vxlan-isolation' in expected else []):
@@ -66,7 +70,7 @@ def validate(profile, text, status):
     if [s for s in markers if s.startswith(('PLK_NET', 'PLK_RULE', 'PLK_RECENT', 'PLK_MTU'))] != network:
         raise ValueError('bridge control/counters failed')
     if len(markers) != (3 + len(expected) + len(network) + len(sets) + len(masq)
-                        + len(ipvs) + len(tunnels) + 3 * int(profile.startswith('ct11'))):
+                        + len(ipvs) + len(tunnels) + len(links) + 3 * int(profile.startswith('ct11'))):
         raise ValueError('unexpected or duplicate guest marker')
     if markers[-1] != f'PLK_DONE {profile} failures=0':
         raise ValueError('guest did not finish cleanly')

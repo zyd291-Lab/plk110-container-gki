@@ -881,3 +881,71 @@ int vxlan_test(void)
     puts("PLK_VXLAN vnis=2 unicast=4 broadcast=4 cross_delivery=0");
     return 0;
 }
+
+// Exercise the two built-in container link types over a shared lower device.
+// The other end of the veth is up but has no bridge or IP address.
+static int tenant_link(int hub, bool ipvlan, int host, int *out)
+{
+    struct request r = {.hdr.nlmsg_len = NLMSG_LENGTH(sizeof(r.link)),
+                        .hdr.nlmsg_flags = NLM_F_CREATE | NLM_F_EXCL};
+    const char *name = host == 1 ? "tenant1" : "tenant2";
+    const char *kind = ipvlan ? "ipvlan" : "macvlan";
+    unsigned dev = if_nametoindex("parent");
+    CHECK(dev);
+    attr(&r, IFLA_IFNAME, name, strlen(name)+1);
+    attr(&r, IFLA_LINK, &dev, sizeof(dev));
+    struct rtattr *info = attr(&r, IFLA_LINKINFO, NULL, 0);
+    attr(&r, IFLA_INFO_KIND, kind, strlen(kind)+1);
+    struct rtattr *data = attr(&r, IFLA_INFO_DATA, NULL, 0);
+    if (ipvlan) {
+        unsigned short mode = IPVLAN_MODE_L2;
+        attr(&r, IFLA_IPVLAN_MODE, &mode, sizeof(mode));
+    } else {
+        unsigned mode = MACVLAN_MODE_BRIDGE;
+        attr(&r, IFLA_MACVLAN_MODE, &mode, sizeof(mode));
+    }
+    finish(&r, data);
+    finish(&r, info);
+    CHECK(!submit(&r));
+
+    CHECK(!unshare(CLONE_NEWNET));
+    int ns = open("/proc/self/ns/net", O_RDONLY | O_CLOEXEC);
+    CHECK(ns >= 0 && !setns(hub, CLONE_NEWNET));
+    CHECK(!configure_link(name, IFLA_NET_NS_FD, ns) && !setns(ns, CLONE_NEWNET));
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    struct sockaddr_in ip = address(host);
+    CHECK(fd >= 0 && !assign4(fd, name, ip));
+    CHECK(!bind(fd, (void *)&ip, sizeof(ip)));
+    CHECK(!setns(hub, CLONE_NEWNET));
+    close(ns);
+    *out = fd;
+    return 0;
+}
+
+int tenant_test(void)
+{
+    for (int mode = 0; mode < 2; mode++) {
+        CHECK(!unshare(CLONE_NEWNET));
+        int hub = open("/proc/self/ns/net", O_RDONLY | O_CLOEXEC);
+        CHECK(hub >= 0 && !create_link("parent", "unused"));
+        CHECK(!configure_link("unused", 0, 0) && !configure_link("parent", 0, 0));
+        int sockets[2];
+        for (int i = 0; i < 2; i++)
+            CHECK(!tenant_link(hub, mode, i+1, &sockets[i]));
+        for (int i = 0; i < 8; i++) {
+            int side = i%2, msg = 12000 + mode*10 + i, got = 0;
+            struct sockaddr_in dst = address(2-side), seen;
+            socklen_t len = sizeof(seen);
+            int tx = sockets[side], rx = sockets[1-side];
+            CHECK(sendto(tx, &msg, sizeof(msg), 0, (void *)&dst, sizeof(dst)) == sizeof(msg));
+            struct pollfd ready = {rx, POLLIN, 0};
+            CHECK(poll(&ready, 1, 2500) == 1 && ready.revents == POLLIN);
+            CHECK(recvfrom(rx, &got, sizeof(got), MSG_TRUNC, (void *)&seen, &len) == sizeof(got));
+            CHECK(got == msg && seen.sin_addr.s_addr == address(1+side).sin_addr.s_addr);
+            CHECK(seen.sin_port == dst.sin_port);
+        }
+        close(sockets[0]); close(sockets[1]); close(hub);
+        printf("PLK_LINK type=%s forward=4 reverse=4\n", mode ? "ipvlan-l2" : "macvlan-bridge");
+    }
+    return 0;
+}

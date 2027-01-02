@@ -483,6 +483,7 @@ int main(void)
         test("ipv4-nat", nat_test);
         test("routed-nat", routed_nat);
         test("vxlan-isolation", vxlan_test);
+        test("tenant-links", tenant_test);
     }
     if (!strcmp(PROFILE, "ct11set") || service_stack()) {
         test("ipset-lifecycle", ipset_test);
