@@ -360,3 +360,11 @@ Android 可把 CPU 控制器挂在 v1 `/dev/cpuctl`，同时在 v2 使用 memory
 `python3 -B -m tools.coloros_scene --samples 50` 在 Android 本机只读采样约 5 秒，输出分类计数，不上传，不记录 PID、进程名、原始时间戳或帧组内容。读取 game_pid、进程启动时间、v1 cpu 组、帧组、两簇 governor、SCX、HMBird II、CFBT 和 [frame_sync](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8850/blob/4c03af1d6d462b9573a7a9f85b983c6bae49497a/vendor/oplus/kernel/cpu/game_opt/frame_sync.c)。CFBT 开关开启即保守让路，不等同于已证实它在调度游戏。`event_changes` 只表示稀疏采样间看到的变化，不能当 FPS。即使 `candidate` 也不会写手机调度参数。
 
 `guest.yml` 的 `ct11gki` 固定到 R27 成功提交、归档和镜像摘要。用同一 Python 解析器处理合成节点及独立渲染器样本，`vm/coloros.py` 生成意图序列，仅由无盘 QEMU 的 PID 1 来宾测试写专用组。检查 8 条退出路径、一次 poll 超时恢复和真实有效 uclamp。手机端没有渲染器时钟输入、写回服务、超时守护或自动接管。`tools.kernel_identity` 对照来宾 Linux notes 与已校验 Image，提取 GNU build ID，供后续区分相同 release 的构建；不是安全启动证明。
+
+### CT11OKI · 高通双窗口和分阶段下限（0015）
+
+`build.yml` 选 `ct11oki`。在 CT11GKI 的 11 份补丁之后叠加 0015；不影响 `ct11gki` 对照。参考一加 SM8850 固定版本 [frame_group.c](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8850/blob/4c03af1d6d462b9573a7a9f85b983c6bae49497a/vendor/oplus/kernel/cpu/sched/frame_boost/frame_group.c#L1463-L1547)、[frame_timer.c](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8850/blob/4c03af1d6d462b9573a7a9f85b983c6bae49497a/vendor/oplus/kernel/cpu/sched/frame_boost/frame_timer.c) 和同目录 frame_info.c。复用非根组 `cpu.uclamp.min`，新增请求 `frame-qcom FPS ELAPSED_US BUFFERS RUNTIME_US PREV_US STEP STEP_US`，不是手机执行指令。没有改变现有百分比、max 或 frame 格式。
+
+- 上一帧与本帧的单线程 CPU 微秒数用相同帧率归一化，物理负载取较大值。单缓冲下遇到负载回落或上一帧低于 100 时抑制虚拟负载；双缓冲还要求当前低于虚拟值的一半。缓冲数 ≥3 只保留物理负载。不同于原厂按频率和组缩放的累计量，调用方必须按帧提供数据，刷新率、渲染线程或游戏变化时必须重置历史。
+- `input` 3 ms、`animation` 和 `traversal` 4 ms 达到后请求至少 400；输入和动画在半帧阈值后请求至少 500。阈值按原厂整数毫秒取半。非活动阶段和预动画必须传 `none 0`。阶段下限不用于三缓冲或更多；层级上限仍生效。只处理收到样本时的状态，不在内核注册计时器或直接操作调频器。
+- 本实验仅用于独占的渲染组。写入值保持到下次更新；过期或异常样本被拒绝但不会撤销上次写入。调用者须结束时恢复原值，不能把缺失样本当成 0，不可对共享 top-app 组写入。原厂接管时不应叠加。R28 观测器仍只读。来宾 256 轮是短时调度回归，不证明长期稳定性、游戏性能或功耗。

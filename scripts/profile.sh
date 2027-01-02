@@ -4,7 +4,7 @@ fragments=("$root/config/gki.fragment" "$root/config/$PROFILE.fragment")
 binder_ipc=0
 patch_profile=$PROFILE
 case "$PROFILE" in
-  ct11set|ct11recent|ct11svc|ct11tail|ct11priv|ct11fit|ct11frame|ct11gki|ct11ipvs|ct11vlan|ct11edge) patch_profile=ct11bpx;;
+  ct11set|ct11recent|ct11svc|ct11tail|ct11priv|ct11fit|ct11frame|ct11gki|ct11oki|ct11ipvs|ct11vlan|ct11edge) patch_profile=ct11bpx;;
 esac
 case "$patch_profile" in
   ct0|ct2|ct3|ct4p|ct4u|ct2b|ct2v|ct2m|ct2i|ct2x|ct3p|ct3d|ct7ip|ct7l|ct7b|ct8f|ct8fp|ct8bp|ct9f|ct9e|ct9p|ct9bp|ct10b) ;;
@@ -39,7 +39,8 @@ case "$patch_profile" in
   ct11p|ct11bp|ct11bpx) patches+=(patches/0009-pids-split-storage.patch);;
 esac
 if [[ $PROFILE == ct11tail || $PROFILE == ct11priv ]]; then patches+=(patches/0010-bridge-tail.patch); fi
-if [[ $PROFILE == ct11priv || $PROFILE == ct11fit || $PROFILE == ct11frame || $PROFILE == ct11gki ]]; then patches+=(patches/0011-pids-private.patch); fi
-if [[ $PROFILE == ct11fit || $PROFILE == ct11frame || $PROFILE == ct11gki ]]; then patches+=(patches/0012-bridge-private.patch); fi
-if [[ $PROFILE == ct11frame || $PROFILE == ct11gki ]]; then patches+=(patches/0013-frame-vutil.patch); fi
-if [[ $PROFILE == ct11gki ]]; then patches+=(patches/0014-android-frame-putil.patch); fi
+if [[ $PROFILE == ct11priv || $PROFILE == ct11fit || $PROFILE == ct11frame || $PROFILE == ct11gki || $PROFILE == ct11oki ]]; then patches+=(patches/0011-pids-private.patch); fi
+if [[ $PROFILE == ct11fit || $PROFILE == ct11frame || $PROFILE == ct11gki || $PROFILE == ct11oki ]]; then patches+=(patches/0012-bridge-private.patch); fi
+if [[ $PROFILE == ct11frame || $PROFILE == ct11gki || $PROFILE == ct11oki ]]; then patches+=(patches/0013-frame-vutil.patch); fi
+if [[ $PROFILE == ct11gki || $PROFILE == ct11oki ]]; then patches+=(patches/0014-android-frame-putil.patch); fi
+if [[ $PROFILE == ct11oki ]]; then patches+=(patches/0015-oki-window.patch); fi

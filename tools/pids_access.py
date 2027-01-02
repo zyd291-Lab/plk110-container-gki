@@ -64,4 +64,4 @@ def check(root, reviewed=REVIEWED):
 
 
 if __name__ == '__main__':
-    check(Path(sys.argv[1]), PRIVATE if sys.argv[2:] in (['ct11priv'], ['ct11fit'], ['ct11frame'], ['ct11gki']) else REVIEWED)
+    check(Path(sys.argv[1]), PRIVATE if sys.argv[2:] in (['ct11priv'], ['ct11fit'], ['ct11frame'], ['ct11gki'], ['ct11oki']) else REVIEWED)

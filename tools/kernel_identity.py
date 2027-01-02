@@ -25,11 +25,11 @@ def build_id(data):
 if __name__ == '__main__':
     if len(sys.argv) == 3:
         log = Path(sys.argv[1]).read_text(errors='replace')
-        raw, = re.findall(r'^R27_NOTES ([0-9a-f]+)$', log, re.M)
+        raw, = re.findall(r'^PLKIMAGE_NOTES ([0-9a-f]+)$', log, re.M)
         notes = bytes.fromhex(raw)
         if notes not in Path(sys.argv[2]).read_bytes():
             raise SystemExit('guest notes not found in Image')
-        print('R27_BUILD_ID', build_id(notes))
+        print('PLKIMAGE_BUILD_ID', build_id(notes))
     elif len(sys.argv) == 2 and re.fullmatch('[0-9a-f]{32,64}', sys.argv[1]):
         if build_id(Path('/sys/kernel/notes').read_bytes()) != sys.argv[1]:
             raise SystemExit('running build ID differs')

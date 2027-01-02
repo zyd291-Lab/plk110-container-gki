@@ -16,14 +16,14 @@ class ServiceConfigChecks(unittest.TestCase):
     def test_all_declared_variants(self):
         for profile, additions in sc.ADDITIONS.items():
             text = self.base.replace('ct11bpx', profile)
-            if profile == 'ct11gki':
+            if profile in ('ct11gki', 'ct11oki'):
                 text = text.replace('CONFIG_SYSTEM_TRUSTED_KEYS=""',
                                     'CONFIG_SYSTEM_TRUSTED_KEYS="gki-16372235.pem"')
             for name, value in additions.items():
                 text += f'\nCONFIG_{name}={value}'
             with self.subTest(profile=profile):
                 sc.verify(profile, text)
-                if profile == 'ct11gki':
+                if profile in ('ct11gki', 'ct11oki'):
                     with self.assertRaises(ValueError):
                         sc.verify(profile, text.replace('gki-16372235.pem', 'other.pem'))
                 with self.assertRaises(ValueError):

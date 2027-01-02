@@ -26,7 +26,7 @@ static inline bool vlan_enabled(void)
 
 static inline bool frame_stack(void)
 {
-    return !strcmp(PROFILE, "ct11frame") || !strcmp(PROFILE, "ct11gki");
+    return !strcmp(PROFILE, "ct11frame") || !strcmp(PROFILE, "ct11gki") || !strcmp(PROFILE, "ct11oki");
 }
 
 static inline bool service_stack(void)

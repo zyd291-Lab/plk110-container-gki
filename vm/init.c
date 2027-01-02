@@ -292,7 +292,7 @@ static int budget_worker(int input, int output)
 }
 
 /* Only the throwaway guest worker migrates; leave its parent at root. */
-static int check_clamp(int floor, int ceiling)
+static int verify_clamp(int floor, int ceiling, bool emit)
 {
     FILE *f = fopen("/proc/self/sched", "r");
     char line[256];
@@ -305,9 +305,15 @@ static int check_clamp(int floor, int ceiling)
             break;
     }
     fclose(f);
-    printf("PLK_CLAMP min=%d max=%d\n", low, high);
+    if (emit)
+        printf("PLK_CLAMP min=%d max=%d\n", low, high);
     CHECK(low == floor && high == ceiling);
     return 0;
+}
+
+static int check_clamp(int floor, int ceiling)
+{
+    return verify_clamp(floor, ceiling, true);
 }
 
 static int scene_write(const char *value)
@@ -399,6 +405,53 @@ static int replay_coloros(void)
     return 0;
 }
 
+static int oki_window(void)
+{
+    static const struct { const char *cmd; int expected; } cases[] = {
+        { "frame 120 2000 1 500\n", 508 },
+        { "frame-qcom 120 2000 1 500 1500 none 0\n", 184 },
+        { "frame-qcom 120 2000 2 500 1500 none 0\n", 184 },
+        { "frame-qcom 120 2000 2 1100 1500 none 0\n", 244 },
+        { "frame-qcom 120 2000 1 1500 1000 none 0\n", 508 },
+        { "frame-qcom 60 3000 2 500 2000 input 2999\n", 122 },
+        { "frame-qcom 60 3000 2 500 2000 input 3000\n", 400 },
+        { "frame-qcom 60 4000 2 500 2000 animation 4000\n", 400 },
+        { "frame-qcom 60 8000 2 500 2000 animation 500\n", 500 },
+        { "frame-qcom 60 8000 2 500 2000 traversal 3999\n", 122 },
+        { "frame-qcom 60 8000 2 500 2000 traversal 4000\n", 400 },
+        { "frame-qcom 120 4000 3 400 1000 input 4000\n", 122 },
+        { "frame-qcom 120 5000 0 2000 1500 input 4000\n", 512 },
+        { "frame-qcom 165 3000 2 200 1000 input 1000\n", 500 },
+    };
+    static const char *invalid[] = {
+        "frame-qcom 120 2000 1 500\n", "frame-qcom 120 2000 1 2001 1000 none 0\n",
+        "frame-qcom 120 2000 1 500 1000 bogus 0\n", "frame-qcom 120 2000 1 500 1000 input 2001\n",
+        "frame-qcom 120 9000 1 500 1500 none 0\n", "frame-qcom 120 2000 1 500 1000 none 0 3\n",
+    };
+    char original[32];
+    FILE *f = fopen("/cg/frame/cpu.uclamp.min", "r");
+    CHECK(f && fgets(original, sizeof(original), f));
+    CHECK(!fclose(f) && !strcmp(original, "25.00\n"));
+    for (size_t i = 0; i < sizeof(cases)/sizeof(*cases); i++) {
+        CHECK(!scene_write(cases[i].cmd));
+        CHECK(!check_clamp(cases[i].expected, 512));
+    }
+    for (size_t i = 0; i < sizeof(invalid)/sizeof(*invalid); i++) {
+        int fd = open("/cg/frame/cpu.uclamp.min", O_WRONLY | O_CLOEXEC);
+        CHECK(fd >= 0 && write(fd, invalid[i], strlen(invalid[i])) == -1);
+        CHECK(errno == EINVAL || errno == ERANGE);
+        CHECK(!close(fd) && !verify_clamp(500, 512, false));
+    }
+    for (int i = 0; i < 256; i++) {
+        CHECK(!scene_write(cases[1].cmd) && !verify_clamp(184, 512, false));
+        CHECK(!scene_write(cases[8].cmd) && !verify_clamp(500, 512, false));
+        CHECK(!scene_write(original) && !verify_clamp(256, 512, false));
+    }
+    CHECK(!check_clamp(256, 512));
+    puts("PLK_OKI vectors=14 invalid=6 cycles=256 restored=256");
+    return 0;
+}
+
 static int android_frame(void)
 {
     const char *file = "/cg/frame/cpu.uclamp.min";
@@ -427,6 +480,8 @@ static int android_frame(void)
     CHECK(!frame_scene_step(&s, 42, true, true, 120, 2000, 1, scene_write));
     CHECK(!s.applied && !check_clamp(256, 512));
     CHECK(!replay_coloros());
+    if (!strcmp(PROFILE, "ct11oki"))
+        CHECK(!oki_window());
     CHECK(!put("/cg/cgroup.procs", "0\n") && !check_clamp(0, 1024));
     CHECK(!rmdir("/cg/frame") && !umount("/cg"));
     return 0;
@@ -749,7 +804,7 @@ static int gki_libarc4(void)
     char text[2*sizeof(notes)+1];
     for (ssize_t i = 0; i < count; i++)
         snprintf(text + 2*i, 3, "%02x", (unsigned)notes[i]);
-    printf("R27_NOTES %s\n", text);
+    printf("PLKIMAGE_NOTES %s\n", text);
     char enabled;
     int fd = open("/sys/module/module/parameters/sig_enforce", O_RDONLY | O_CLOEXEC);
     CHECK(fd >= 0 && read(fd, &enabled, 1) == 1 && enabled == 'Y');
@@ -788,7 +843,7 @@ int main(void)
         perror("mount proc/sysfs");
         return 1;
     }
-    if (!strcmp(PROFILE, "ct11gki"))
+    if (!strcmp(PROFILE, "ct11gki") || !strcmp(PROFILE, "ct11oki"))
         test("gki-libarc4", gki_libarc4);
     container = strcmp(PROFILE, "ct10b") != 0;
     physdev = !strcmp(PROFILE, "ct10ip") || !strcmp(PROFILE, "ct11bpx") ||
@@ -828,7 +883,7 @@ int main(void)
     if (!strcmp(PROFILE, "ct11svc") || !strcmp(PROFILE, "ct11tail") || !strcmp(PROFILE, "ct11priv") || !strcmp(PROFILE, "ct11fit") || frame_stack())
         test("bridge-queue", queue_test);
     test("isolated-bridge", network);
-    if (!strcmp(PROFILE, "ct11gki"))
+    if (!strcmp(PROFILE, "ct11gki") || !strcmp(PROFILE, "ct11oki"))
         test("android-frame-v1", android_frame);
     printf("PLK_DONE %s failures=%d\n", PROFILE, failures);
     sync();

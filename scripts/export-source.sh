@@ -4,12 +4,12 @@ set -euo pipefail
 [[ $GITHUB_ACTIONS == true && $RUNNER_ENVIRONMENT == github-hosted ]]
 root=$PWD
 PROFILE=${KIT:-ct11svc}
-[[ $PROFILE == ct11svc || $PROFILE == ct11tail || $PROFILE == ct11fit || $PROFILE == ct11frame || $PROFILE == ct11gki ]]
+[[ $PROFILE == ct11svc || $PROFILE == ct11tail || $PROFILE == ct11fit || $PROFILE == ct11frame || $PROFILE == ct11gki || $PROFILE == ct11oki ]]
 source scripts/base.sh
 source scripts/profile.sh
 out=$root/source-kit
 mkdir "$out"
-if [[ $PROFILE == ct11fit || $PROFILE == ct11frame || $PROFILE == ct11gki ]]; then
+if [[ $PROFILE == ct11fit || $PROFILE == ct11frame || $PROFILE == ct11gki || $PROFILE == ct11oki ]]; then
     # Reuse the verified checkout but never modify its index or working tree.
     repo=$(head -1 dist/source.txt)
     cd work/common
@@ -38,7 +38,7 @@ git diff --cached --stat "$rev" > "$out/stat.txt"
 git read-tree "$rev"
 git apply --cached --whitespace=error "$out/$PROFILE.patch"
 [[ $(git write-tree) == "$patched" ]]
-if [[ $PROFILE == ct11frame || $PROFILE == ct11gki ]]; then
+if [[ $PROFILE == ct11frame || $PROFILE == ct11gki || $PROFILE == ct11oki ]]; then
     # Only checked-in inputs and the verified patched index, never common/out.
     stage=$(mktemp -d "$RUNNER_TEMP/plk110-source.XXXXXXXX")
     mkdir "$stage/common" "$stage/manifest" "$root/full-source"
@@ -57,7 +57,7 @@ printf 'repo=%s\nrev=%s\ntree=%s\npatched=%s\nrecipe=%s\n' "$repo" "$rev" "$tree
 cd "$out"
 sha256sum README.md *.fragment *.txt *.patch > SHA256SUMS
 sha256sum -c SHA256SUMS
-if [[ $PROFILE == ct11frame || $PROFILE == ct11gki ]]; then
+if [[ $PROFILE == ct11frame || $PROFILE == ct11gki || $PROFILE == ct11oki ]]; then
     cp source.txt inputs.txt "$root/dist/"{kernel.config,toolchain.txt,release.txt} "$stage/manifest/"
     git -C "$root" archive --format=tar --prefix=recipe/ HEAD | tar -xf - -C "$stage"
     cp "$root/BUILD-PLK110.md" "$stage/"

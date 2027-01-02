@@ -42,7 +42,7 @@ def verify_arrays(types, width):
 
 def main(report, image):
     profile = (report / 'profile.txt').read_text().strip()
-    if profile not in ('ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11priv', 'ct11fit', 'ct11frame', 'ct11gki', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
+    if profile not in ('ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11priv', 'ct11fit', 'ct11frame', 'ct11gki', 'ct11oki', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
         raise ValueError('not a PIDS experiment')
     _, imports, exports = binder_matrix.load(report)
     split = profile != 'ct11r'
@@ -62,17 +62,17 @@ def main(report, image):
         print('Unadapted negative control: not an ABI candidate')
         return
     extra = shapes['cgroup_kmi_ext_info']
-    if profile in ('ct11priv', 'ct11fit', 'ct11frame', 'ct11gki'):
+    if profile in ('ct11priv', 'ct11fit', 'ct11frame', 'ct11gki', 'ct11oki'):
         if extra != (24, (('freezer', 0, 0),)):
             raise ValueError('freezer layout changed')
     elif extra != (56, (('freezer', 0, 0), ('pids_state', 192, 0),
                       ('nr_dying_pids', 256, 0), ('pids_csets', 320, 0))):
         raise ValueError('extension layout changed')
-    if profile in ('ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11priv', 'ct11fit', 'ct11frame', 'ct11gki', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
+    if profile in ('ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11priv', 'ct11fit', 'ct11frame', 'ct11gki', 'ct11oki', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
         snapshot = bridge_layout.read(image, prefix=True)
         expected = TAIL if profile in ('ct11tail', 'ct11priv') else merge_guard.BRIDGE
         net = merge_guard.digest(snapshot) == expected
-        if profile in ('ct11fit', 'ct11frame', 'ct11gki'):
+        if profile in ('ct11fit', 'ct11frame', 'ct11gki', 'ct11oki'):
             # Six CT11P shapes; still require the CT9 prefix extension IDs.
             net = merge_guard.digest(snapshot[0]) == NET
         print('Bridge matches profile reference:', net)

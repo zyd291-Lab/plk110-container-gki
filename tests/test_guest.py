@@ -8,7 +8,7 @@ from vm.source import verify, MERGE, PIDS, REPO, BPX, SERVICES, TAIL, FIT
 
 def trace(profile):
     lines = [f'PLK_BOOT 6.12.69-android16-6-plk110-{profile}-4k']
-    if profile == 'ct11gki':
+    if profile in ('ct11gki', 'ct11oki'):
         lines.append('PLK_TEST gki-libarc4 PASS')
     if profile != 'ct10b':
         lines.extend('PLK_TEST ' + key + ' PASS' for key in
@@ -26,17 +26,17 @@ def trace(profile):
                       'PLK_VXLAN vnis=2 unicast=4 broadcast=4 cross_delivery=0', 'PLK_TEST vxlan-isolation PASS',
                       'PLK_LINK type=macvlan-bridge forward=4 reverse=4', 'PLK_LINK type=ipvlan-l2 forward=4 reverse=4',
                       'PLK_TEST tenant-links PASS'])
-    if profile in ('ct11fit', 'ct11frame', 'ct11gki'):
+    if profile in ('ct11fit', 'ct11frame', 'ct11gki', 'ct11oki'):
         at = lines.index('PLK_TEST resource-limits PASS') + 1
         lines[at:at] = ['PLK_CLAMP min=256 max=1024', 'PLK_CLAMP min=0 max=512',
                         'PLK_CLAMP min=0 max=1024', 'PLK_TEST cpu-clamp PASS']
-        if profile in ('ct11frame', 'ct11gki'):
+        if profile in ('ct11frame', 'ct11gki', 'ct11oki'):
             lines[at+1:at+1] = ['PLK_CLAMP min=244 max=1024', 'PLK_CLAMP min=508 max=1024',
                            'PLK_CLAMP min=512 max=512', 'PLK_CLAMP min=0 max=512',
                            'PLK_CLAMP min=256 max=512']
             lines[at+6:at+6] = ['PLK_CLAMP min=508 max=512', 'PLK_CLAMP min=256 max=512'] * 5 + [
                 'PLK_SCENE entries=5 restored=5 pid=1 background=1 native=1 stale=1 buffered=1']
-    if profile in ('ct11set', 'ct11svc', 'ct11tail', 'ct11fit', 'ct11frame', 'ct11gki', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
+    if profile in ('ct11set', 'ct11svc', 'ct11tail', 'ct11fit', 'ct11frame', 'ct11gki', 'ct11oki', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
         lines.extend(['PLK_TEST ipset-lifecycle PASS', 'PLK_SET probes=6 drops=2 delivered=4 removed=2',
                       'PLK_TEST ipset-traffic PASS'])
     if profile in ('ct11ipvs', 'ct11edge'):
@@ -44,20 +44,20 @@ def trace(profile):
         lines.append('PLK_TEST ipvs-services PASS')
     if profile in ('ct11vlan', 'ct11edge'):
         lines.append('PLK_TEST bridge-vlan PASS')
-    if profile in ('ct11svc', 'ct11tail', 'ct11fit', 'ct11frame', 'ct11gki'):
+    if profile in ('ct11svc', 'ct11tail', 'ct11fit', 'ct11frame', 'ct11gki', 'ct11oki'):
         lines.extend(['PLK_QUEUE held=4 physical_pairs=4 dropped=2 reinjected=2', 'PLK_TEST bridge-queue PASS'])
     delta = 0 if profile in ('ct7i', 'ct11p', 'ct11r') else 32
-    phys = int(profile in ('ct10ip', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11fit', 'ct11frame', 'ct11gki', 'ct11ipvs', 'ct11vlan', 'ct11edge'))
+    phys = int(profile in ('ct10ip', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11fit', 'ct11frame', 'ct11gki', 'ct11oki', 'ct11ipvs', 'ct11vlan', 'ct11edge'))
     rule = 'drops=1 accepted=1 delivered=1' if delta else 'drops=0 accepted=0 delivered=2'
     match = 'physdev' if phys else 'ipv4'
     for n, src in enumerate([1, 2, 1, 2]):
         lines.append(f'PLK_NET cycle={n} udp=32 forwarded={delta} physdev_registered={phys}')
         lines.append(f'PLK_MTU cycle={n} ipv6=2 df_rejected=2 ipv4_reassembled=2')
-        if profile in ('ct11recent', 'ct11svc', 'ct11tail', 'ct11fit', 'ct11frame', 'ct11gki', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
+        if profile in ('ct11recent', 'ct11svc', 'ct11tail', 'ct11fit', 'ct11frame', 'ct11gki', 'ct11oki', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
             lines.append(f'PLK_RECENT cycle={n} src={src} entries=1')
         lines.append(f'PLK_RULE cycle={n} src={src} match={match} {rule}')
     lines.append('PLK_TEST isolated-bridge PASS')
-    if profile == 'ct11gki':
+    if profile in ('ct11gki', 'ct11oki'):
         lines.extend(['PLK_CLAMP min=100 max=1024', 'PLK_CLAMP min=122 max=1024',
                       'PLK_CLAMP min=337 max=1024', 'PLK_CLAMP min=337 max=1024',
                       'PLK_CLAMP min=512 max=512', 'PLK_CLAMP min=0 max=512',
@@ -67,6 +67,10 @@ def trace(profile):
         lines[-2:-2] = ['PLK_CLAMP min=337 max=512', 'PLK_CLAMP min=256 max=512'] * 8 + [
             'PLK_CLAMP min=508 max=512', 'PLK_CLAMP min=256 max=512',
             'PLK_COLOROS simulated=8 restored=8 heartbeat_timeout=1']
+    if profile == 'ct11oki':
+        lines[-2:-2] = [f'PLK_CLAMP min={v} max=512' for v in
+                        [508, 184, 184, 244, 508, 122, 400, 400, 500, 122, 400, 122, 512, 500, 256]] + [
+                            'PLK_OKI vectors=14 invalid=6 cycles=256 restored=256']
     lines.append(f'PLK_DONE {profile} failures=0')
     return '\n'.join(lines)
 
@@ -83,7 +87,7 @@ class GuestChecks(unittest.TestCase):
 
     def test_markers(self):
         with redirect_stdout(io.StringIO()):
-            for p in ['ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11fit', 'ct11frame', 'ct11gki', 'ct11ipvs', 'ct11vlan', 'ct11edge']:
+            for p in ['ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11fit', 'ct11frame', 'ct11gki', 'ct11oki', 'ct11ipvs', 'ct11vlan', 'ct11edge']:
                 validate(p, trace(p), 0)
 
     def test_fail_closed(self):
@@ -101,7 +105,7 @@ class GuestChecks(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             for p, key in [('ct11bpx', 'device-policy-v2'), ('ct11p', 'delivered=2'), ('ct11bp', 'accepted=1'), ('ct11bp', 'drained=32'),
                            ('ct11bp', 'PLK_RACE'), ('ct10ip', 'match=physdev'), ('ct10ip', 'src=2'),
-                           ('ct11gki', 'heartbeat_timeout=1'), ('ct11gki', 'min=337'), ('ct11frame', 'restored=5'), ('ct11frame', 'min=508'), ('ct11fit', 'max=512'), ('ct11tail', 'physical_pairs=4'), ('ct11svc', 'reinjected=2'), ('ct11svc', 'macvlan-bridge'), ('ct11set', 'ipvlan-l2'), ('ct11bp', 'reverse=4'),
+                           ('ct11oki', 'restored=256'), ('ct11oki', 'min=184'), ('ct11gki', 'heartbeat_timeout=1'), ('ct11gki', 'min=337'), ('ct11frame', 'restored=5'), ('ct11frame', 'min=508'), ('ct11fit', 'max=512'), ('ct11tail', 'physical_pairs=4'), ('ct11svc', 'reinjected=2'), ('ct11svc', 'macvlan-bridge'), ('ct11set', 'ipvlan-l2'), ('ct11bp', 'reverse=4'),
                            ('ct11svc', 'cross_delivery=0'), ('ct11set', 'unicast=4'), ('ct11p', 'broadcast=4'),
                            ('ct11bpx', 'restored=4'), ('ct11bpx', 'ipv6=2'), ('ct11r', 'busy=4'),
                            ('ct11bp', 'df_rejected=2'), ('ct11bp', 'ipv4_reassembled=2'),

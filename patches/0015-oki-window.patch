@@ -1,0 +1,144 @@
+diff --git a/kernel/sched/core.c b/kernel/sched/core.c
+--- a/kernel/sched/core.c
++++ b/kernel/sched/core.c
+@@ -10394,6 +10394,55 @@
+ }
+ 
+ /*
++ * OnePlusOSS SM8850 4c03af1d6d46, Oplus frame_group.c (QCOM path),
++ * frame_info.c and frame_timer.c. Copyright (C) 2020-2025 Oplus.
++ * GPL-2.0-only. Apply explicitly supplied in-frame samples only, with
++ * no per-task state or vendor callbacks. Times are single-thread usec.
++ */
++static u64 plk_frame_physical(unsigned int fps, unsigned int runtime_us)
++{
++	u64 ns = (u64)runtime_us * NSEC_PER_USEC;
++
++	return min_t(u64, div_u64(ns << SCHED_CAPACITY_SHIFT, NSEC_PER_SEC / fps),
++		     SCHED_CAPACITY_SCALE);
++}
++
++static u64 plk_qcom_floor(u64 virt, u64 prev, u64 curr, unsigned int buffers)
++{
++	u64 physical = max(prev, curr);
++	bool falling = curr < prev || prev < 100;
++
++	if (buffers >= 3 || physical >= virt)
++		return physical;
++	if (falling && (buffers == 1 || (buffers == 2 && curr < (virt >> 1))))
++		return physical;
++	return virt;
++}
++
++/* Explicit hints for active input, animation and traversal steps. An
++ * animation before the first frame must be reported as "none". The
++ * caller supplies elapsed times, not a kernel timer or a PID.
++ */
++static int plk_step_floor(char *step, unsigned int fps, unsigned int elapsed,
++			  unsigned int age, unsigned int *floor)
++{
++	bool input = !strcmp(step, "input");
++	bool anim = !strcmp(step, "animation");
++	unsigned int half = ((MSEC_PER_SEC / fps) >> 1) * USEC_PER_MSEC;
++
++	*floor = 0;
++	if (!strcmp(step, "none"))
++		return age ? -EINVAL : 0;
++	if (!input && !anim && strcmp(step, "traversal"))
++		return -EINVAL;
++	if (age >= (input ? 3 : 4) * USEC_PER_MSEC)
++		*floor = 400;
++	if ((input || anim) && elapsed >= half)
++		*floor = 500;
++	return 0;
++}
++
++/*
+  * PLK110: adapt Oplus get_frame_vutil(), default margin, for a dedicated
+  * render cgroup. OnePlusOSS SM8850 modules 4c03af1d6d46,
+  * vendor/oplus/kernel/cpu/sched/frame_boost/frame_info.c
+@@ -10403,28 +10452,43 @@
+  * Reuse the normal cpu.uclamp.min permission, hierarchy and locking path.
+  * No callbacks, timers, or changes to task_struct / task_group.
+  */
+-static struct uclamp_request plk_frame_request(char *buf)
++static struct uclamp_request plk_frame_request(char *buf, bool qcom)
+ {
+ 	struct uclamp_request req = { .ret = -EINVAL };
+ 	unsigned int fps, elapsed_us, buffers, deadline, ms, runtime_us = 0;
++	unsigned int prev_us = 0, age = 0, floor = 0;
+ 	char *rate = strsep(&buf, " ");
+ 	char *elapsed = strsep(&buf, " ");
+ 	char *depth = strsep(&buf, " ");
++	char *runtime = strsep(&buf, " ");
++	char *prev = strsep(&buf, " ");
++	char *step = strsep(&buf, " ");
+ 
+ 	if (!depth || kstrtouint(rate, 10, &fps) ||
+ 	    kstrtouint(elapsed, 10, &elapsed_us) ||
+ 	    kstrtouint(depth, 10, &buffers) ||
+-	    (buf && kstrtouint(buf, 10, &runtime_us)))
++	    (runtime && kstrtouint(runtime, 10, &runtime_us)) ||
++	    (!qcom && prev) ||
++	    (qcom && (!buf || kstrtouint(prev, 10, &prev_us) ||
++		      kstrtouint(buf, 10, &age))))
+ 		return req;
+ 	if (fps < 30 || fps > 165 || elapsed_us > USEC_PER_SEC ||
+-	    runtime_us > elapsed_us) {
++	    runtime_us > elapsed_us || prev_us > USEC_PER_SEC || age > elapsed_us) {
+ 		req.ret = -ERANGE;
+ 		return req;
+ 	}
+ 
++	if (qcom) {
++		if (elapsed_us >= USEC_PER_SEC / fps) {
++			req.ret = -ERANGE;
++			return req;
++		}
++		if (plk_step_floor(step, fps, elapsed_us, age, &floor))
++			return req;
++	}
+ 	req.ret = 0;
+-	/* A full queue needs no extra floor. A shallow one has less slack. */
+-	if (buffers >= 3)
++	/* Keep the original frame command's full-queue semantics. */
++	if (!qcom && buffers >= 3)
+ 		return req;
+ 	deadline = MSEC_PER_SEC / fps;
+ 	if (buffers <= 1)
+@@ -10434,17 +10498,13 @@
+ 		req.util = SCHED_CAPACITY_SCALE;
+ 	else if (ms + SCHED_CAPACITY_SCALE / deadline > deadline)
+ 		req.util = ms * (ms + SCHED_CAPACITY_SCALE / deadline - deadline);
+-	/*
+-	 * Oplus frame_info.c:get_frame_putil(), FRAME_ZONE. Optional CPU
+-	 * time for one render thread, not wall time or a sum across CPUs.
+-	 * Keep the stronger of the physical and deadline-based requests.
+-	 */
+-	if (runtime_us) {
+-		u64 runtime_ns = (u64)runtime_us * NSEC_PER_USEC;
+-		u64 physical = div_u64(runtime_ns << SCHED_CAPACITY_SHIFT,
+-				       NSEC_PER_SEC / fps);
+-
+-		req.util = min_t(u64, max(req.util, physical), SCHED_CAPACITY_SCALE);
++	if (qcom) {
++		req.util = plk_qcom_floor(req.util, plk_frame_physical(fps, prev_us),
++					  plk_frame_physical(fps, runtime_us), buffers);
++		if (buffers < 3)
++			req.util = max_t(u64, req.util, floor);
++	} else if (runtime_us) {
++		req.util = max(req.util, plk_frame_physical(fps, runtime_us));
+ 	}
+ 	req.percent = DIV_ROUND_CLOSEST_ULL(req.util * UCLAMP_PERCENT_SCALE,
+ 					   SCHED_CAPACITY_SCALE);
+@@ -10460,7 +10520,9 @@
+ 
+ 	/* Both legacy Android cpuctl and v2 register this file off-root. */
+ 	if (clamp_id == UCLAMP_MIN && !strncmp(buf, "frame ", 6))
+-		req = plk_frame_request(strim(buf + 6));
++		req = plk_frame_request(strim(buf + 6), false);
++	else if (clamp_id == UCLAMP_MIN && !strncmp(buf, "frame-qcom ", 11))
++		req = plk_frame_request(strim(buf + 11), true);
+ 	else
+ 		req = capacity_from_percent(buf);
+ 	if (req.ret)

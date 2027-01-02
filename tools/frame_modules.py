@@ -67,7 +67,7 @@ def load_policy(folder, report, image_digest):
     require(not names and (folder/'Image.sha256').read_text().strip() == image_digest, 'wrong policy')
     require(hashlib.sha256((folder/'gki.der').read_bytes()).hexdigest() == CERT_SHA256, 'wrong cert')
     _, _, kernel = load(report)
-    require((report/'profile.txt').read_text().strip() == 'ct11gki', 'wrong profile')
+    require((report/'profile.txt').read_text().strip() in ('ct11gki', 'ct11oki'), 'wrong profile')
     for name in ('vmlinux.symvers', 'kernel.config'):
         require(hashlib.sha256((report/name).read_bytes()).hexdigest() ==
                 (folder/(name + '.sha256')).read_text().strip(), 'mixed reports')
