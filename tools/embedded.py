@@ -20,6 +20,12 @@ ROOTS = sorted(set(WATCH + BRIDGE + (
     'ipc_namespace', 'user_struct', 'signal_struct', 'files_struct')))
 
 
+# Additional by-value contracts for the SM8850 SCX, CPUFreq and idle paths.
+SCHED = ('sched_ext_ops', 'sched_ext_entity', 'scx_dispatch_q', 'scx_exit_info',
+         'scx_rq', 'cpufreq_policy', 'cpufreq_governor', 'update_util_data',
+         'cpufreq_freqs', 'cfs_rq', 'uclamp_se', 'sched_class', 'sched_domain', 'cpuidle_state')
+
+
 def digest(obj):
     return hashlib.sha256(json.dumps(obj, separators=(',', ':')).encode()).hexdigest()
 
@@ -106,8 +112,8 @@ def retained(before, after):
     return all(field in rest for field in fields)
 
 
-def compare(stock, candidate):
-    missing = set(ROOTS) - (stock.keys() & candidate.keys())
+def compare(stock, candidate, roots=ROOTS):
+    missing = set(roots) - (stock.keys() & candidate.keys())
     changed = 0
     for key in sorted(stock.keys() & candidate.keys()):
         if stock[key] == candidate[key]:
@@ -116,7 +122,7 @@ def compare(stock, candidate):
         a, b = stock[key], candidate[key]
         print(key, a[0], b[0], 'retained', retained(a, b), 'removed/changed', [f[:3] for f in a[1] if f not in b[1]][:6],
               'added/changed', [f[:3] for f in b[1] if f not in a[1]][:6])
-    print('equal', len(ROOTS) - len(missing) - changed, 'changed', changed, 'unavailable', sorted(missing))
+    print('equal', len(roots) - len(missing) - changed, 'changed', changed, 'unavailable', sorted(missing))
     return 2 if changed else 3 if missing else 0
 
 
@@ -128,14 +134,17 @@ def main():
     args = parser.parse_args()
     data = args.path.read_bytes()
     sha = IMAGES[args.profile]
+    roots = ROOTS + list(SCHED) if args.profile == 'ct11fit' else ROOTS
     if args.compare:
         doc = json.loads(args.compare.read_text())
-        if doc['image'] != sha or set(doc['shapes']) - set(ROOTS):
+        if doc['image'] != sha or set(doc['shapes']) - set(roots):
             raise ValueError('wrong manifest')
-        return compare(summarize(data), doc['shapes'])
+        return compare(summarize(data, roots), doc['shapes'], roots)
     if hashlib.sha256(data).hexdigest() != sha:
         raise ValueError('only verified public images can be exported')
-    shapes = summarize(data)
+    shapes = summarize(data, roots)
+    if args.profile == 'ct11fit' and set(roots) != shapes.keys():
+        raise ValueError('missing SCX or platform layouts: ' + str(set(roots) - shapes.keys()))
     if not set(WATCH) <= shapes.keys():
         raise ValueError('missing core layouts')
     if args.profile == 'ct11tail':

@@ -19,6 +19,12 @@ def validate(profile, text, status):
             raise ValueError('missing PIDS accounting evidence')
     if profile in ('ct11set', 'ct11svc', 'ct11tail', 'ct11priv', 'ct11fit', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
         expected[-1:-1] = ['ipset-lifecycle', 'ipset-traffic']
+    clamps = []
+    if profile == 'ct11fit':
+        expected.insert(expected.index('pids-limits'), 'cpu-clamp')
+        clamps = ['PLK_CLAMP min=256 max=1024', 'PLK_CLAMP min=0 max=512', 'PLK_CLAMP min=0 max=1024']
+    if [s for s in markers if s.startswith('PLK_CLAMP')] != clamps:
+        raise ValueError('wrong effective utilization clamps after migration')
     roots = [s for s in markers if s.startswith('PLK_ROOT')]
     root = 'PLK_ROOT pivot=1 pid1=1 hidden=2 lower_intact=2 persisted=1 readonly=1'
     if roots != ([root] if 'layered-root' in expected else []):
@@ -83,7 +89,7 @@ def validate(profile, text, status):
     if [s for s in markers if s.startswith(('PLK_NET', 'PLK_RULE', 'PLK_RECENT', 'PLK_MTU'))] != network:
         raise ValueError('bridge control/counters failed')
     if len(markers) != (3 + len(expected) + len(network) + len(sets) + len(masq)
-                        + len(queued) + len(roots) + len(limits) + len(ipvs) + len(tunnels) + len(links) + 3 * int(profile.startswith('ct11'))):
+                        + len(clamps) + len(queued) + len(roots) + len(limits) + len(ipvs) + len(tunnels) + len(links) + 3 * int(profile.startswith('ct11'))):
         raise ValueError('unexpected or duplicate guest marker')
     if markers[-1] != f'PLK_DONE {profile} failures=0':
         raise ValueError('guest did not finish cleanly')

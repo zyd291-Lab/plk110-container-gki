@@ -14,12 +14,14 @@ PIDS = (53150566206, '3a35cc87af396be04d25476a7d298a313cff38d4')
 BPX = (53238905158, 'b0cc0e878df840ac6bed907e4c88265651d3ad97')
 SERVICES = (53241784121, '1dc8bdd5d17e40f16eb80acbb3c18f4428a8ae1a')
 TAIL = (53264511428, '3a2f8a225d65e7016ec3fb1bc0b5cff6eda2155b')
-BUILDS = {'ct11tail': TAIL, 'ct11set': SERVICES, 'ct11recent': SERVICES, 'ct11svc': SERVICES,
+FIT = (53276789622, '1a555f23cea6f8d694f4d83cf6091c3ecdd7323d')
+BUILDS = {'ct11fit': FIT, 'ct11tail': TAIL, 'ct11set': SERVICES, 'ct11recent': SERVICES, 'ct11svc': SERVICES,
           'ct11bpx': BPX, 'ct7i': CTRL, 'ct10b': MERGE, 'ct10i': MERGE, 'ct10ip': MERGE,
           'ct11r': PIDS, 'ct11p': PIDS, 'ct11bp': PIDS}
 
 # Independently recorded from the build or the first verified guest run.
 IMAGES = {
+    'ct11fit': 'c318da2a0e50c9973802e849110cf0260a7ee6f5c67ed44fe45c085efb9c93f3',
     'ct11tail': 'f2871d42e7839d7816174532408df91903d4761ecc21f397d6ea49348cf51941',
     'ct10b': '4a704025df8a2b953e81c674bbbbc272660ea7a08b5e6462d3fa5e0e662a8718',
     'ct10i': '25aab34b4a3ba6d7af645e6cafcd3ac54dfadf375707d5c24e466931d504856a',
@@ -52,7 +54,7 @@ def api(path, out=None):
 def verify(meta, profile):
     run, sha = BUILDS[profile]
     require((meta['id'], meta['head_sha'], meta['run_attempt']) == (run, sha, 1), 'build identity')
-    branch = 'ct11-regression' if (run, sha) in (BPX, SERVICES, TAIL) else 'main'
+    branch = 'ct11-regression' if (run, sha) in (BPX, SERVICES, TAIL, FIT) else 'main'
     require(meta['head_branch'] == branch and meta['event'] == 'workflow_dispatch', 'untrusted ref')
     require(meta['repository']['full_name'] == REPO and meta['path'] == '.github/workflows/build.yml',
             'unexpected workflow')

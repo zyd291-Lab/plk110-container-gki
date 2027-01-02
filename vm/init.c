@@ -290,6 +290,45 @@ static int budget_worker(int input, int output)
     return 0;
 }
 
+/* Only the throwaway guest worker migrates; leave its parent at root. */
+static int check_clamp(int floor, int ceiling)
+{
+    FILE *f = fopen("/proc/self/sched", "r");
+    char line[256];
+    int low = -1, high = -1;
+    CHECK(f);
+    while (fgets(line, sizeof(line), f)) {
+        if (sscanf(line, " effective uclamp.min : %d", &low) == 1)
+            continue;
+        if (sscanf(line, " effective uclamp.max : %d", &high) == 1)
+            break;
+    }
+    fclose(f);
+    printf("PLK_CLAMP min=%d max=%d\n", low, high);
+    CHECK(low == floor && high == ceiling);
+    return 0;
+}
+
+static int cpu_clamp(void)
+{
+    CHECK(!unshare(CLONE_NEWNS));
+    CHECK(!mount("none", "/cg", "cgroup2", 0, NULL));
+    CHECK(!put("/cg/cgroup.subtree_control", "+cpu\n"));
+    CHECK(!mkdir("/cg/frame", 0700) && !mkdir("/cg/background", 0700));
+    CHECK(!put("/cg/frame/cpu.uclamp.min", "25.00\n"));
+    CHECK(!put("/cg/background/cpu.uclamp.max", "50.00\n"));
+    CHECK(!put("/cg/frame/cgroup.procs", "0\n"));
+    CHECK(!check_clamp(256, 1024));
+    CHECK(!put("/cg/background/cgroup.procs", "0\n"));
+    CHECK(!check_clamp(0, 512));
+    CHECK(!put("/cg/cgroup.procs", "0\n"));
+    CHECK(!check_clamp(0, 1024));
+    CHECK(!rmdir("/cg/frame") && !rmdir("/cg/background"));
+    CHECK(!put("/cg/cgroup.subtree_control", "-cpu\n"));
+    CHECK(!umount("/cg"));
+    return 0;
+}
+
 static int resource_limits(void)
 {
     CHECK(!unshare(CLONE_NEWNS));
@@ -638,6 +677,8 @@ int main(void)
     if (!strncmp(PROFILE, "ct11", 4)) {
         test("layered-root", layered_root);
         test("resource-limits", resource_limits);
+        if (!strcmp(PROFILE, "ct11fit"))
+            test("cpu-clamp", cpu_clamp);
         test("pids-limits", pids_limits);
         test("pids-race", pids_race);
         test("pids-rebind", pids_rebind);

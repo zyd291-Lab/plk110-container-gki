@@ -326,3 +326,15 @@ python3 -B -m tools.module_graph work/full.tsv work/providers.tsv dist/vmlinux.s
 [CT11PRIV 构建 53271514184](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53271514184) 完成。`tools/pids_guard.py` 报告 `cgroup_kmi_ext_info` 为原 24 字节 freezer 布局；`cgroup`、`css_set`、`cgroup_root` 与 CT7I 的所查直接布局一致，公开导出及同源 Binder 导入一致，网桥布局匹配 CT11TAIL。隔离 QEMU 中 PIDS 限额、32 轮并发和 4 轮重绑定通过；同一构建的容器根、资源限制、桥队列及网络检查通过。
 
 这是减少一个 KMI 扩展布局差异的云端候选，不代表完整 OEM ABI、原厂模块加载或真机启动兼容。未下载到手机、未刷入、未重启；仍禁止视为可刷镜像。
+
+### 第 22 轮 · CT11FIT 桥过滤与一加调度接口
+
+`build.yml` 选择 `ct11fit`，从 CT11PRIV 保留 0011，以 0012 替代 0010，不叠加两份桥存储补丁。两条网桥创建路径（ioctl、rtnetlink）均分配 1784 字节的私有对象，首成员仍是 1480 字节的 net_bridge。MTU、初始化和路由查询使用同一份尾部存储。NFQUEUE 保留 88 字节的头，路由键紧随其后，物理端口引用在键之后对齐放置，`entry->size` 覆盖整个对象供分段复制。未启用 ebtables 和 nftables 时不引入 broute 标志。只适用于锁定的配置与源码；这不是对任意外部网桥分配器的兼容承诺。
+
+参考社区实现时区分芯片和调度路径：
+
+- [cctv18 的 SM8750 移植](https://github.com/cctv18/oppo_oplus_realme_sm8750/tree/1f68e2c058416a79dcdc5f5052000d8b7d3e7d36) 和 [Lunar Scheduling Extension](https://github.com/Lunation-Studio/lunarkernel_sched_extention/tree/fcc60f7afa092132078a43c59b101d12916fc340) 有助于区分调度、负载跟踪、影子计时器和调频。不能用 6.6 的 scx 或 Slim WALT 实现代替 SM8850 的原厂调度扩展。
+- [SM8850 对应工作流](https://github.com/cctv18/oppo_oplus_realme_sm8850/blob/bde7443b6c00b20c8867b57809f612b197d54646/.github/workflows/fastbuild_6.12.69_gki.yml#L468-L489) 提示 PID 命名空间与 Midas、sched_assist 有交互风险。保留真实 PID 查找语义和原厂模块代码，不使用占位任务或运行时二进制改写。其问题是否影响精确固件尚未实证。[同版本 CPH2747 项目](https://github.com/Unnidentified/op15-gki-kernel/tree/35a287bc6996a486a50b9892495d0af9ab53b6a0) 的设备和用户空间不同，不直接照搬其调度和编译参数。
+- [OnePlusOSS SM8850 模块入口](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8850/blob/4c03af1d6d462b9573a7a9f85b983c6bae49497a/vendor/oplus/kernel/cpu/sched_ext/main.c#L31-L51) 依赖设备树、BPF kfunc、HMBird II 和场景管理。[调度钩子](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8850/blob/4c03af1d6d462b9573a7a9f85b983c6bae49497a/vendor/oplus/kernel/cpu/sched_ext/hmbird_II/hmbird_II.c#L507-L516) 和 [调频器](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8850/blob/4c03af1d6d462b9573a7a9f85b983c6bae49497a/vendor/oplus/kernel/cpu/sched_ext/hmbird_II/hmbird_II_freqgov.c#L921-L940) 由厂商模块提供。`tools.fit.check_sched` 核对 common 侧的 10 项配置和 12 个导出名称。只保留接口，不重复注册调度器，不切换 governor，不覆盖温控或游戏服务策略。
+
+`tools.embedded` 的 CT11FIT 检查另含 14 个 SCX、CPUFreq、CPU idle 与调度结构。只核对按值嵌套的形状，不跟踪指针目标或验证回调行为。ARM64 来宾中的 cpu-clamp 测试通过迁移单个工作进程读取实际 uclamp 上下限，不能代替厂商游戏服务、帧率或功耗测量。手机的模块、BTF 和本地比较报告一律不上传。

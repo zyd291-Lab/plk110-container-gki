@@ -3,7 +3,7 @@ import io
 import unittest
 
 from vm.result import validate
-from vm.source import verify, MERGE, PIDS, REPO, BPX, SERVICES, TAIL
+from vm.source import verify, MERGE, PIDS, REPO, BPX, SERVICES, TAIL, FIT
 
 
 def trace(profile):
@@ -24,7 +24,11 @@ def trace(profile):
                       'PLK_VXLAN vnis=2 unicast=4 broadcast=4 cross_delivery=0', 'PLK_TEST vxlan-isolation PASS',
                       'PLK_LINK type=macvlan-bridge forward=4 reverse=4', 'PLK_LINK type=ipvlan-l2 forward=4 reverse=4',
                       'PLK_TEST tenant-links PASS'])
-    if profile in ('ct11set', 'ct11svc', 'ct11tail', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
+    if profile == 'ct11fit':
+        at = lines.index('PLK_TEST resource-limits PASS') + 1
+        lines[at:at] = ['PLK_CLAMP min=256 max=1024', 'PLK_CLAMP min=0 max=512',
+                        'PLK_CLAMP min=0 max=1024', 'PLK_TEST cpu-clamp PASS']
+    if profile in ('ct11set', 'ct11svc', 'ct11tail', 'ct11fit', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
         lines.extend(['PLK_TEST ipset-lifecycle PASS', 'PLK_SET probes=6 drops=2 delivered=4 removed=2',
                       'PLK_TEST ipset-traffic PASS'])
     if profile in ('ct11ipvs', 'ct11edge'):
@@ -32,16 +36,16 @@ def trace(profile):
         lines.append('PLK_TEST ipvs-services PASS')
     if profile in ('ct11vlan', 'ct11edge'):
         lines.append('PLK_TEST bridge-vlan PASS')
-    if profile in ('ct11svc', 'ct11tail'):
+    if profile in ('ct11svc', 'ct11tail', 'ct11fit'):
         lines.extend(['PLK_QUEUE held=4 physical_pairs=4 dropped=2 reinjected=2', 'PLK_TEST bridge-queue PASS'])
     delta = 0 if profile in ('ct7i', 'ct11p', 'ct11r') else 32
-    phys = int(profile in ('ct10ip', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11ipvs', 'ct11vlan', 'ct11edge'))
+    phys = int(profile in ('ct10ip', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11fit', 'ct11ipvs', 'ct11vlan', 'ct11edge'))
     rule = 'drops=1 accepted=1 delivered=1' if delta else 'drops=0 accepted=0 delivered=2'
     match = 'physdev' if phys else 'ipv4'
     for n, src in enumerate([1, 2, 1, 2]):
         lines.append(f'PLK_NET cycle={n} udp=32 forwarded={delta} physdev_registered={phys}')
         lines.append(f'PLK_MTU cycle={n} ipv6=2 df_rejected=2 ipv4_reassembled=2')
-        if profile in ('ct11recent', 'ct11svc', 'ct11tail', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
+        if profile in ('ct11recent', 'ct11svc', 'ct11tail', 'ct11fit', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
             lines.append(f'PLK_RECENT cycle={n} src={src} entries=1')
         lines.append(f'PLK_RULE cycle={n} src={src} match={match} {rule}')
     lines.extend(['PLK_TEST isolated-bridge PASS', f'PLK_DONE {profile} failures=0'])
@@ -60,7 +64,7 @@ class GuestChecks(unittest.TestCase):
 
     def test_markers(self):
         with redirect_stdout(io.StringIO()):
-            for p in ['ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11ipvs', 'ct11vlan', 'ct11edge']:
+            for p in ['ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11fit', 'ct11ipvs', 'ct11vlan', 'ct11edge']:
                 validate(p, trace(p), 0)
 
     def test_fail_closed(self):
@@ -78,7 +82,7 @@ class GuestChecks(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             for p, key in [('ct11bpx', 'device-policy-v2'), ('ct11p', 'delivered=2'), ('ct11bp', 'accepted=1'), ('ct11bp', 'drained=32'),
                            ('ct11bp', 'PLK_RACE'), ('ct10ip', 'match=physdev'), ('ct10ip', 'src=2'),
-                           ('ct11tail', 'physical_pairs=4'), ('ct11svc', 'reinjected=2'), ('ct11svc', 'macvlan-bridge'), ('ct11set', 'ipvlan-l2'), ('ct11bp', 'reverse=4'),
+                           ('ct11fit', 'max=512'), ('ct11tail', 'physical_pairs=4'), ('ct11svc', 'reinjected=2'), ('ct11svc', 'macvlan-bridge'), ('ct11set', 'ipvlan-l2'), ('ct11bp', 'reverse=4'),
                            ('ct11svc', 'cross_delivery=0'), ('ct11set', 'unicast=4'), ('ct11p', 'broadcast=4'),
                            ('ct11bpx', 'restored=4'), ('ct11bpx', 'ipv6=2'), ('ct11r', 'busy=4'),
                            ('ct11bp', 'df_rejected=2'), ('ct11bp', 'ipv4_reassembled=2'),
@@ -121,6 +125,9 @@ class GuestChecks(unittest.TestCase):
         verify(branch, 'ct11bpx')
         tail = branch | dict(id=TAIL[0], head_sha=TAIL[1])
         verify(tail, 'ct11tail')
+        verify(branch | dict(id=FIT[0], head_sha=FIT[1]), 'ct11fit')
+        with self.assertRaises(ValueError):
+            verify(tail, 'ct11fit')
         for bad in (branch, tail | dict(run_attempt=2), tail | dict(head_branch='main')):
             with self.assertRaises(ValueError):
                 verify(bad, 'ct11tail')
