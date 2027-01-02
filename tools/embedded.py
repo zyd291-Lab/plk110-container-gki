@@ -96,6 +96,16 @@ def summarize(data, roots=ROOTS):
     return out
 
 
+def retained(before, after):
+    """Require the original ordered sequence, including anonymous members."""
+    size, fields = before
+    end, members = after
+    if end < size:
+        return False
+    rest = iter(members)
+    return all(field in rest for field in fields)
+
+
 def compare(stock, candidate):
     missing = set(ROOTS) - (stock.keys() & candidate.keys())
     changed = 0
@@ -104,7 +114,7 @@ def compare(stock, candidate):
             continue
         changed += 1
         a, b = stock[key], candidate[key]
-        print(key, a[0], b[0], 'removed/changed', [f[:3] for f in a[1] if f not in b[1]][:6],
+        print(key, a[0], b[0], 'retained', retained(a, b), 'removed/changed', [f[:3] for f in a[1] if f not in b[1]][:6],
               'added/changed', [f[:3] for f in b[1] if f not in a[1]][:6])
     print('equal', len(ROOTS) - len(missing) - changed, 'changed', changed, 'unavailable', sorted(missing))
     return 2 if changed else 3 if missing else 0

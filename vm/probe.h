@@ -10,6 +10,7 @@
 int bridge_test(bool bridge, bool physdev);
 int ipset_test(void);
 int nat_test(void);
+int queue_test(void);
 int vlan_test(void);
 int ipvs_test(void);
 

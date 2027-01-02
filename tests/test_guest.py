@@ -32,6 +32,8 @@ def trace(profile):
         lines.append('PLK_TEST ipvs-services PASS')
     if profile in ('ct11vlan', 'ct11edge'):
         lines.append('PLK_TEST bridge-vlan PASS')
+    if profile in ('ct11svc', 'ct11tail'):
+        lines.extend(['PLK_QUEUE held=4 physical_pairs=4 dropped=2 reinjected=2', 'PLK_TEST bridge-queue PASS'])
     delta = 0 if profile in ('ct7i', 'ct11p', 'ct11r') else 32
     phys = int(profile in ('ct10ip', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11ipvs', 'ct11vlan', 'ct11edge'))
     rule = 'drops=1 accepted=1 delivered=1' if delta else 'drops=0 accepted=0 delivered=2'
@@ -76,7 +78,7 @@ class GuestChecks(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             for p, key in [('ct11bpx', 'device-policy-v2'), ('ct11p', 'delivered=2'), ('ct11bp', 'accepted=1'), ('ct11bp', 'drained=32'),
                            ('ct11bp', 'PLK_RACE'), ('ct10ip', 'match=physdev'), ('ct10ip', 'src=2'),
-                           ('ct11svc', 'macvlan-bridge'), ('ct11set', 'ipvlan-l2'), ('ct11bp', 'reverse=4'),
+                           ('ct11tail', 'physical_pairs=4'), ('ct11svc', 'reinjected=2'), ('ct11svc', 'macvlan-bridge'), ('ct11set', 'ipvlan-l2'), ('ct11bp', 'reverse=4'),
                            ('ct11svc', 'cross_delivery=0'), ('ct11set', 'unicast=4'), ('ct11p', 'broadcast=4'),
                            ('ct11bpx', 'restored=4'), ('ct11bpx', 'ipv6=2'), ('ct11r', 'busy=4'),
                            ('ct11bp', 'df_rejected=2'), ('ct11bp', 'ipv4_reassembled=2'),

@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from tools.embedded import MAGIC, summarize
+from tools.embedded import MAGIC, summarize, retained
 
 
 def record(key, kind, value, *words, count=0):
@@ -40,6 +40,14 @@ class EmbeddedTests(unittest.TestCase):
 
     def test_ambiguous_layout(self):
         self.assertEqual(summarize(btf(record(1, 4, 4), record(1, 4, 8)), ['outer']), {})
+
+    def test_retained_is_not_size_equality(self):
+        a = ['', 0, 0, 'a']
+        b = ['', 8, 0, 'b']
+        base = [2, [a, b]]
+        self.assertTrue(retained(base, [8, [a, b, b]]))
+        for bad in ([1, [a, b]], [2, [b, a]], [2, [a]], [2, [a, ['', 8, 0, 'c']]]):
+            self.assertFalse(retained(base, bad))
 
     def test_bad_references(self):
         for ref in (0, 1, 2):

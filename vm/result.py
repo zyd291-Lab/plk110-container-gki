@@ -23,6 +23,11 @@ def validate(profile, text, status):
     root = 'PLK_ROOT pivot=1 pid1=1 hidden=2 lower_intact=2 persisted=1 readonly=1'
     if roots != ([root] if 'layered-root' in expected else []):
         raise ValueError('missing or inconsistent layered root evidence')
+    queued = [s for s in markers if s.startswith('PLK_QUEUE')]
+    if profile in ('ct11svc', 'ct11tail'):
+        expected.insert(-1, 'bridge-queue')
+    if queued != (['PLK_QUEUE held=4 physical_pairs=4 dropped=2 reinjected=2'] if 'bridge-queue' in expected else []):
+        raise ValueError('unexpected bridge queue evidence')
     limits = [s for s in markers if s.startswith('PLK_LIMIT')]
     budget = 'PLK_LIMIT cpu_throttled=1 memory_high=1 oom_kill=0 frozen=1 resumed=1 drained=1'
     if limits != ([budget] if 'resource-limits' in expected else []):
@@ -78,7 +83,7 @@ def validate(profile, text, status):
     if [s for s in markers if s.startswith(('PLK_NET', 'PLK_RULE', 'PLK_RECENT', 'PLK_MTU'))] != network:
         raise ValueError('bridge control/counters failed')
     if len(markers) != (3 + len(expected) + len(network) + len(sets) + len(masq)
-                        + len(roots) + len(limits) + len(ipvs) + len(tunnels) + len(links) + 3 * int(profile.startswith('ct11'))):
+                        + len(queued) + len(roots) + len(limits) + len(ipvs) + len(tunnels) + len(links) + 3 * int(profile.startswith('ct11'))):
         raise ValueError('unexpected or duplicate guest marker')
     if markers[-1] != f'PLK_DONE {profile} failures=0':
         raise ValueError('guest did not finish cleanly')

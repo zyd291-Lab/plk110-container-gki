@@ -17,6 +17,8 @@
 #include <linux/netfilter/ipset/ip_set.h>
 #include <sys/mount.h>
 #include <linux/netfilter/xt_set.h>
+#include <linux/netfilter/xt_NFQUEUE.h>
+#include <linux/netfilter/nfnetlink_queue.h>
 #include <linux/route.h>
 #include <linux/sockios.h>
 #include <poll.h>
@@ -467,6 +469,116 @@ static int direction_test(int fd, int left, int right, bool filtering, bool phys
     }
     printf("PLK_RULE cycle=%d src=%d match=%s drops=%llu accepted=%llu delivered=%d\n",
            round, src, physdev ? "physdev" : "ipv4", hits, accepted, filtering ? 1 : 2);
+    return 0;
+}
+
+// Private bridge only. Check the physical ports retained in nf_queue_entry
+// while each packet waits for an explicit userspace decision.
+static int queue_message(int fd, unsigned seq, uint32_t id, bool accept)
+{
+    int cmd = seq == 1 ? NFQNL_MSG_CONFIG : NFQNL_MSG_VERDICT;
+    struct request r = {.hdr = {.nlmsg_len = NLMSG_LENGTH(sizeof(struct nfgenmsg)),
+                              .nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK,
+                              .nlmsg_type = (NFNL_SUBSYS_QUEUE << 8) | cmd, .nlmsg_seq = seq}};
+    struct nfgenmsg gen = {.nfgen_family = AF_UNSPEC, .res_id = htons(17)};
+    memcpy(NLMSG_DATA(&r.hdr), &gen, sizeof(gen));
+    if (seq == 1) {
+        struct nfqnl_msg_config_cmd bind = {.command = NFQNL_CFG_CMD_BIND, .pf = htons(AF_INET)};
+        struct nfqnl_msg_config_params mode = {.copy_mode = NFQNL_COPY_META};
+        attr(&r, NFQA_CFG_CMD, &bind, sizeof(bind));
+        attr(&r, NFQA_CFG_PARAMS, &mode, sizeof(mode));
+    } else {
+        struct nfqnl_msg_verdict_hdr v = {.id = id, .verdict = htonl(accept ? NF_ACCEPT : NF_DROP)};
+        attr(&r, NFQA_VERDICT_HDR, &v, sizeof(v));
+    }
+    struct sockaddr_nl kernel = {.nl_family = AF_NETLINK};
+    CHECK(sendto(fd, &r, r.hdr.nlmsg_len, 0, (void *)&kernel, sizeof(kernel)) == r.hdr.nlmsg_len);
+    struct { struct nlmsghdr hdr; struct nlmsgerr ack; } reply;
+    CHECK(recv(fd, &reply, sizeof(reply), 0) == sizeof(reply));
+    CHECK(reply.hdr.nlmsg_type == NLMSG_ERROR && reply.hdr.nlmsg_seq == seq && !reply.ack.error);
+    return 0;
+}
+
+static int queue_packet(int fd, int src, uint32_t *id)
+{
+    struct request r;
+    int n = recv(fd, &r, sizeof(r), MSG_TRUNC);
+    CHECK(n > 0 && (size_t)n <= sizeof(r) && NLMSG_OK(&r.hdr, n));
+    CHECK(r.hdr.nlmsg_type == ((NFNL_SUBSYS_QUEUE << 8) | NFQNL_MSG_PACKET));
+    struct nfgenmsg *gen = NLMSG_DATA(&r.hdr);
+    CHECK(r.hdr.nlmsg_len >= NLMSG_LENGTH(sizeof(*gen)));
+    CHECK(gen->nfgen_family == AF_INET && gen->res_id == htons(17));
+    int left = r.hdr.nlmsg_len - NLMSG_LENGTH(sizeof(*gen));
+    uint32_t in = 0, out = 0;
+    bool seen = false;
+    for (struct rtattr *a = (void *)(gen + 1); RTA_OK(a, left); a = RTA_NEXT(a, left)) {
+        if (a->rta_type == NFQA_PACKET_HDR) {
+            struct nfqnl_msg_packet_hdr pkt;
+            CHECK(!seen && RTA_PAYLOAD(a) == sizeof(pkt));
+            memcpy(&pkt, RTA_DATA(a), sizeof(pkt));
+            CHECK(pkt.hook == NF_INET_FORWARD);
+            *id = pkt.packet_id;
+            seen = true;
+        } else if (a->rta_type == NFQA_IFINDEX_PHYSIN || a->rta_type == NFQA_IFINDEX_PHYSOUT) {
+            uint32_t *port = a->rta_type == NFQA_IFINDEX_PHYSIN ? &in : &out;
+            CHECK(!*port && RTA_PAYLOAD(a) == sizeof(*port));
+            memcpy(port, RTA_DATA(a), sizeof(*port));
+        }
+    }
+    CHECK(!left && seen && in && out && in != out);
+    CHECK(ntohl(in) == if_nametoindex(src == 1 ? "port1" : "port2"));
+    CHECK(ntohl(out) == if_nametoindex(src == 1 ? "port2" : "port1"));
+    return 0;
+}
+
+int queue_test(void)
+{
+    CHECK(!unshare(CLONE_NEWNET));
+    int hub = open("/proc/self/ns/net", O_RDONLY | O_CLOEXEC);
+    CHECK(hub >= 0 && !create_link("lab0", NULL) && !configure_link("lab0", 0, 0));
+    int left, right, left6, right6;
+    CHECK(!endpoint("port1", "left", 1, hub, &left, &left6));
+    CHECK(!endpoint("port2", "right", 2, hub, &right, &right6));
+    int f = open("/proc/sys/net/bridge/bridge-nf-call-iptables", O_WRONLY);
+    CHECK(f >= 0 && write(f, "1\n", 2) == 2 && !close(f));
+    int fd = socket(AF_NETLINK, SOCK_RAW, NETLINK_NETFILTER);
+    struct timeval timeout = {.tv_sec = 3};
+    CHECK(fd >= 0 && !setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)));
+    CHECK(!queue_message(fd, 1, 0, false));
+    int ctl = socket(AF_INET, SOCK_RAW, IPPROTO_RAW);
+    unsigned len = XT_ALIGN(sizeof(struct xt_entry_target) + sizeof(struct xt_NFQ_info));
+    struct ipt_replace *table;
+    CHECK(ctl >= 0 && !insert_rule(ctl, "filter", NF_INET_FORWARD, sizeof(struct ipt_entry)+len, &table));
+    struct ipt_entry *rule = (void *)((char *)table->entries + table->hook_entry[NF_INET_FORWARD]);
+    rule->ip.proto = IPPROTO_UDP;
+    rule->target_offset = sizeof(*rule);
+    rule->next_offset = sizeof(*rule)+len;
+    struct xt_entry_target *t = (void *)rule->elems;
+    t->u.user.target_size = len;
+    strcpy(t->u.user.name, "NFQUEUE");
+    ((struct xt_NFQ_info *)t->data)->queuenum = 17;
+    CHECK(!commit_rule(ctl, table));
+    usleep(250000);
+    for (int i = 0; i < 4; i++) {
+        int src = 1 + (i / 2);
+        int tx = src == 1 ? left : right, rx = src == 1 ? right : left;
+        struct sockaddr_in dst = address(3 - src);
+        int msg = 901 + i, echo = 0;
+        uint32_t id = 0;
+        CHECK(sendto(tx, &msg, sizeof(msg), 0, (void *)&dst, sizeof(dst)) == sizeof(msg));
+        CHECK(!queue_packet(fd, src, &id));
+        struct pollfd p = {.fd = rx, .events = POLLIN};
+        CHECK(poll(&p, 1, 0) == 0);
+        CHECK(!queue_message(fd, i+2, id, i % 2));
+        if (i % 2)
+            CHECK(recv(rx, &echo, sizeof(echo), 0) == sizeof(echo) && echo == msg);
+        else
+            CHECK(poll(&p, 1, 150) == 0);
+    }
+    unsigned long long hits;
+    CHECK(!forward_count(ctl, &hits, true) && hits == 4);
+    close(fd); close(ctl); close(left); close(right); close(left6); close(right6); close(hub);
+    puts("PLK_QUEUE held=4 physical_pairs=4 dropped=2 reinjected=2");
     return 0;
 }
 
