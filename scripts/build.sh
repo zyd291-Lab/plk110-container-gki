@@ -81,7 +81,7 @@ if [[ $1 == config ]]; then
   done < <(grep -hE '^(CONFIG_|# CONFIG_)' "${fragments[@]}")
   python3 "$root/scripts/verify-profile.py" "$PROFILE" out/.config
   case "$PROFILE" in
-    ct11bpx|ct11set|ct11recent|ct11svc|ct11tail|ct11priv|ct11ipvs|ct11vlan|ct11edge)
+    ct11bpx|ct11set|ct11recent|ct11svc|ct11tail|ct11priv|ct11fit|ct11ipvs|ct11vlan|ct11edge)
       python3 "$root/tools/service_config.py" "$PROFILE" out/.config ;;
   esac
   exit "$failed"

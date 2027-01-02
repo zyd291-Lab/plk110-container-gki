@@ -4,20 +4,28 @@ set -euo pipefail
 [[ $GITHUB_ACTIONS == true && $RUNNER_ENVIRONMENT == github-hosted ]]
 root=$PWD
 PROFILE=${KIT:-ct11svc}
-[[ $PROFILE == ct11svc || $PROFILE == ct11tail ]]
+[[ $PROFILE == ct11svc || $PROFILE == ct11tail || $PROFILE == ct11fit ]]
 source scripts/base.sh
 source scripts/profile.sh
 out=$root/source-kit
 mkdir "$out"
-common=$(mktemp -d "$RUNNER_TEMP/kernel.XXXXXXXX")
-git init -q "$common"
-for repo in cctv18/android_gki_kernel_common TheGreatEclipse/android_kernel_spinel; do
-    if git -C "$common" fetch --no-tags -q --depth=1 "https://github.com/$repo.git" "$rev"; then
-        break
-    fi
-done
-cd "$common"
-[[ $(git rev-parse FETCH_HEAD) == "$rev" && $(git rev-parse 'FETCH_HEAD^{tree}') == "$tree" ]]
+if [[ $PROFILE == ct11fit ]]; then
+    # Reuse the verified checkout but never modify its index or working tree.
+    repo=$(head -1 dist/source.txt)
+    cd work/common
+    [[ $(git rev-parse HEAD) == "$rev" && $(git rev-parse 'HEAD^{tree}') == "$tree" ]]
+    export GIT_INDEX_FILE="$RUNNER_TEMP/fit.index"
+else
+    common=$(mktemp -d "$RUNNER_TEMP/kernel.XXXXXXXX")
+    git init -q "$common"
+    for repo in cctv18/android_gki_kernel_common TheGreatEclipse/android_kernel_spinel; do
+        if git -C "$common" fetch --no-tags -q --depth=1 "https://github.com/$repo.git" "$rev"; then
+            break
+        fi
+    done
+    cd "$common"
+    [[ $(git rev-parse FETCH_HEAD) == "$rev" && $(git rev-parse 'FETCH_HEAD^{tree}') == "$tree" ]]
+fi
 git read-tree "$rev"
 for patch in "${patches[@]}"; do
     git apply --cached --whitespace=error "$root/$patch"
@@ -32,6 +40,7 @@ git apply --cached --whitespace=error "$out/$PROFILE.patch"
 [[ $(git write-tree) == "$patched" ]]
 git apply -R --cached "$out/$PROFILE.patch"
 [[ $(git write-tree) == "$tree" ]]
+unset GIT_INDEX_FILE
 cd "$root"
 cp "${fragments[@]}" "$out/"
 sha256sum "${patches[@]}" > "$out/inputs.txt"

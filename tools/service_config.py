@@ -18,7 +18,7 @@ IPVS = dict(IP_VS='y', IP_VS_PROTO_TCP='y', IP_VS_PROTO_UDP='y', IP_VS_RR='y', I
 VLAN = {'BRIDGE_VLAN_FILTERING': 'y'}
 SERVICE = SETS | RECENT
 ADDITIONS = {
-    'ct11bpx': {}, 'ct11set': SETS, 'ct11recent': RECENT, 'ct11svc': SERVICE, 'ct11tail': SERVICE, 'ct11priv': SERVICE,
+    'ct11bpx': {}, 'ct11set': SETS, 'ct11recent': RECENT, 'ct11svc': SERVICE, 'ct11tail': SERVICE, 'ct11priv': SERVICE, 'ct11fit': SERVICE,
     'ct11ipvs': SERVICE | IPVS, 'ct11vlan': SERVICE | VLAN, 'ct11edge': SERVICE | IPVS | VLAN,
 }
 

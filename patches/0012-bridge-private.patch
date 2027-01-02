@@ -1,0 +1,245 @@
+diff --git a/net/bridge/br_private.h b/net/bridge/br_private.h
+--- a/net/bridge/br_private.h
++++ b/net/bridge/br_private.h
+@@ -503,13 +503,6 @@
+ 
+ 	struct rhashtable		fdb_hash_tbl;
+ 	struct list_head		port_list;
+-#if IS_ENABLED(CONFIG_BRIDGE_NETFILTER)
+-	union {
+-		struct rtable		fake_rtable;
+-		struct rt6_info		fake_rt6_info;
+-	};
+-	u32				metrics[RTAX_MAX];
+-#endif
+ 	u16				group_fwd_mask;
+ 	u16				group_fwd_mask_required;
+ 
+@@ -583,6 +576,24 @@
+ #endif
+ };
+ 
++/* Both ioctl and rtnetlink allocate this as the netdev private area. */
++struct plk_bridge_store {
++	struct net_bridge base;
++	union {
++		struct rtable		fake_rtable;
++		struct rt6_info		fake_rt6_info;
++	};
++	u32				metrics[RTAX_MAX];
++};
++static_assert(sizeof(struct net_bridge) == 1480);
++static_assert(offsetof(struct plk_bridge_store, base) == 0);
++static_assert(sizeof(struct plk_bridge_store) == 1784);
++
++static inline struct plk_bridge_store *plk_bridge(struct net_bridge *br)
++{
++	return container_of(br, struct plk_bridge_store, base);
++}
++
+ struct br_input_skb_cb {
+ 	struct net_device *brdev;
+ 
+@@ -597,7 +608,7 @@
+ #ifdef CONFIG_BRIDGE_VLAN_FILTERING
+ 	u8 vlan_filtered:1;
+ #endif
+-#ifdef CONFIG_NETFILTER_FAMILY_BRIDGE
++#if IS_ENABLED(CONFIG_BRIDGE_NF_EBTABLES) || IS_ENABLED(CONFIG_NF_TABLES)
+ 	u8 br_netfilter_broute:1;
+ #endif
+ 
+diff --git a/net/bridge/br_if.c b/net/bridge/br_if.c
+--- a/net/bridge/br_if.c
++++ b/net/bridge/br_if.c
+@@ -458,7 +458,7 @@
+ 	struct net_device *dev;
+ 	int res;
+ 
+-	dev = alloc_netdev(sizeof(struct net_bridge), name, NET_NAME_UNKNOWN,
++	dev = alloc_netdev(sizeof(struct plk_bridge_store), name, NET_NAME_UNKNOWN,
+ 			   br_dev_setup);
+ 
+ 	if (!dev)
+diff --git a/net/bridge/br_netlink.c b/net/bridge/br_netlink.c
+--- a/net/bridge/br_netlink.c
++++ b/net/bridge/br_netlink.c
+@@ -1896,7 +1896,7 @@
+ 
+ struct rtnl_link_ops br_link_ops __read_mostly = {
+ 	.kind			= "bridge",
+-	.priv_size		= sizeof(struct net_bridge),
++	.priv_size		= sizeof(struct plk_bridge_store),
+ 	.setup			= br_dev_setup,
+ 	.maxtype		= IFLA_BR_MAX,
+ 	.policy			= br_policy,
+diff --git a/net/bridge/br_device.c b/net/bridge/br_device.c
+--- a/net/bridge/br_device.c
++++ b/net/bridge/br_device.c
+@@ -209,7 +209,7 @@
+ 	br_opt_toggle(br, BROPT_MTU_SET_BY_USER, true);
+ #if IS_ENABLED(CONFIG_BRIDGE_NETFILTER)
+ 	/* remember the MTU in the rtable for PMTU */
+-	dst_metric_set(&br->fake_rtable.dst, RTAX_MTU, new_mtu);
++	dst_metric_set(&plk_bridge(br)->fake_rtable.dst, RTAX_MTU, new_mtu);
+ #endif
+ 
+ 	return 0;
+diff --git a/net/bridge/br_nf_core.c b/net/bridge/br_nf_core.c
+--- a/net/bridge/br_nf_core.c
++++ b/net/bridge/br_nf_core.c
+@@ -67,11 +67,11 @@
+  */
+ void br_netfilter_rtable_init(struct net_bridge *br)
+ {
+-	struct rtable *rt = &br->fake_rtable;
++	struct rtable *rt = &plk_bridge(br)->fake_rtable;
+ 
+ 	rcuref_init(&rt->dst.__rcuref, 1);
+ 	rt->dst.dev = br->dev;
+-	dst_init_metrics(&rt->dst, br->metrics, false);
++	dst_init_metrics(&rt->dst, plk_bridge(br)->metrics, false);
+ 	dst_metric_set(&rt->dst, RTAX_MTU, br->dev->mtu);
+ 	rt->dst.flags	= DST_NOXFRM | DST_FAKE_RTABLE;
+ 	rt->dst.ops = &fake_dst_ops;
+diff --git a/include/net/netfilter/br_netfilter.h b/include/net/netfilter/br_netfilter.h
+--- a/include/net/netfilter/br_netfilter.h
++++ b/include/net/netfilter/br_netfilter.h
+@@ -46,7 +46,7 @@
+ 	struct net_bridge_port *port;
+ 
+ 	port = br_port_get_rcu(dev);
+-	return port ? &port->br->fake_rtable : NULL;
++	return port ? &plk_bridge(port->br)->fake_rtable : NULL;
+ #else
+ 	return NULL;
+ #endif
+diff --git a/net/bridge/br_input.c b/net/bridge/br_input.c
+--- a/net/bridge/br_input.c
++++ b/net/bridge/br_input.c
+@@ -277,10 +277,12 @@
+ 		verdict = nf_hook_entry_hookfn(&e->hooks[i], skb, &state);
+ 		switch (verdict & NF_VERDICT_MASK) {
+ 		case NF_ACCEPT:
++#if IS_ENABLED(CONFIG_BRIDGE_NF_EBTABLES) || IS_ENABLED(CONFIG_NF_TABLES)
+ 			if (BR_INPUT_SKB_CB(skb)->br_netfilter_broute) {
+ 				*pskb = skb;
+ 				return RX_HANDLER_PASS;
+ 			}
++#endif
+ 			break;
+ 		case NF_DROP:
+ 			kfree_skb(skb);
+diff --git a/include/net/netfilter/nf_queue.h b/include/net/netfilter/nf_queue.h
+--- a/include/net/netfilter/nf_queue.h
++++ b/include/net/netfilter/nf_queue.h
+@@ -14,12 +14,8 @@
+ 	struct sk_buff		*skb;
+ 	unsigned int		id;
+ 	unsigned int		hook_index;	/* index in hook_entries->hook[] */
+-#if IS_ENABLED(CONFIG_BRIDGE_NETFILTER)
+-	struct net_device	*physin;
+-	struct net_device	*physout;
+-#endif
+ 	struct nf_hook_state	state;
+-	u16			size; /* sizeof(entry) + saved route keys */
++	u16			size; /* full allocation, including route keys and private data */
+ 
+ 	/* extra space to store route keys */
+ };
+diff --git a/net/netfilter/nf_queue.c b/net/netfilter/nf_queue.c
+--- a/net/netfilter/nf_queue.c
++++ b/net/netfilter/nf_queue.c
+@@ -55,6 +55,32 @@
+ #endif
+ }
+ 
++/* Route keys still start at byte 88 for existing inline reroute users.
++ * nfnetlink_queue duplicates entry->size, including the aligned suffix.
++ */
++struct plk_physdev {
++	struct net_device *in;
++	struct net_device *out;
++};
++static_assert(sizeof(struct nf_queue_entry) == 88);
++
++static inline unsigned int plk_queue_size(unsigned int keys)
++{
++	return ALIGN(sizeof(struct nf_queue_entry) + keys, __alignof__(struct plk_physdev)) +
++		sizeof(struct plk_physdev);
++}
++
++static inline struct plk_physdev *plk_phys(struct nf_queue_entry *entry)
++{
++	unsigned int keys = entry->state.pf == AF_INET ? sizeof(struct ip_rt_info) :
++			    entry->state.pf == AF_INET6 ? sizeof(struct ip6_rt_info) : 0;
++
++	/* Exported ref helpers can also see old entries without a suffix. */
++	if (entry->size != plk_queue_size(keys))
++		return NULL;
++	return (struct plk_physdev *)((u8 *)entry + entry->size - sizeof(struct plk_physdev));
++}
++
+ static void nf_queue_entry_release_refs(struct nf_queue_entry *entry)
+ {
+ 	struct nf_hook_state *state = &entry->state;
+@@ -66,8 +92,10 @@
+ 		nf_queue_sock_put(state->sk);
+ 
+ #if IS_ENABLED(CONFIG_BRIDGE_NETFILTER)
+-	dev_put(entry->physin);
+-	dev_put(entry->physout);
++	if (plk_phys(entry)) {
++		dev_put(plk_phys(entry)->in);
++		dev_put(plk_phys(entry)->out);
++	}
+ #endif
+ }
+ 
+@@ -84,11 +112,11 @@
+ 	const struct sk_buff *skb = entry->skb;
+ 
+ 	if (nf_bridge_info_exists(skb)) {
+-		entry->physin = nf_bridge_get_physindev(skb, entry->state.net);
+-		entry->physout = nf_bridge_get_physoutdev(skb);
++		plk_phys(entry)->in = nf_bridge_get_physindev(skb, entry->state.net);
++		plk_phys(entry)->out = nf_bridge_get_physoutdev(skb);
+ 	} else {
+-		entry->physin = NULL;
+-		entry->physout = NULL;
++		plk_phys(entry)->in = NULL;
++		plk_phys(entry)->out = NULL;
+ 	}
+ #endif
+ }
+@@ -105,8 +133,10 @@
+ 	dev_hold(state->out);
+ 
+ #if IS_ENABLED(CONFIG_BRIDGE_NETFILTER)
+-	dev_hold(entry->physin);
+-	dev_hold(entry->physout);
++	if (plk_phys(entry)) {
++		dev_hold(plk_phys(entry)->in);
++		dev_hold(plk_phys(entry)->out);
++	}
+ #endif
+ 	return true;
+ }
+@@ -190,7 +220,7 @@
+ 		}
+ 	}
+ 
+-	entry = kmalloc(sizeof(*entry) + route_key_size, GFP_ATOMIC);
++	entry = kmalloc(plk_queue_size(route_key_size), GFP_ATOMIC);
+ 	if (!entry)
+ 		return -ENOMEM;
+ 
+@@ -203,7 +233,7 @@
+ 		.skb	= skb,
+ 		.state	= *state,
+ 		.hook_index = index,
+-		.size	= sizeof(*entry) + route_key_size,
++		.size	= plk_queue_size(route_key_size),
+ 	};
+ 
+ 	__nf_queue_entry_init_physdevs(entry);

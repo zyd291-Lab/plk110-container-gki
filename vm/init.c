@@ -655,7 +655,7 @@ int main(void)
         test("ipvs-services", ipvs_test);
     if (vlan_enabled())
         test("bridge-vlan", vlan_test);
-    if (!strcmp(PROFILE, "ct11svc") || !strcmp(PROFILE, "ct11tail") || !strcmp(PROFILE, "ct11priv"))
+    if (!strcmp(PROFILE, "ct11svc") || !strcmp(PROFILE, "ct11tail") || !strcmp(PROFILE, "ct11priv") || !strcmp(PROFILE, "ct11fit"))
         test("bridge-queue", queue_test);
     test("isolated-bridge", network);
     printf("PLK_DONE %s failures=%d\n", PROFILE, failures);
