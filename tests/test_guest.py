@@ -17,16 +17,20 @@ def trace(profile):
                       'PLK_RACE rounds=8 denied=8 permitted=8 migrations=24 drained=8', 'PLK_TEST pids-race PASS',
                       'PLK_REBIND busy=4 legacy_denied=4 restored=4', 'PLK_TEST pids-rebind PASS',
                       'PLK_TEST device-policy-v2 PASS', 'PLK_TEST ipv4-nat PASS'])
-    if profile in ('ct11set', 'ct11svc'):
+    if profile in ('ct11set', 'ct11svc', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
         lines.append('PLK_TEST ipset-lifecycle PASS')
+    if profile in ('ct11ipvs', 'ct11edge'):
+        lines.append('PLK_TEST ipvs-services PASS')
+    if profile in ('ct11vlan', 'ct11edge'):
+        lines.append('PLK_TEST bridge-vlan PASS')
     delta = 0 if profile in ('ct7i', 'ct11p', 'ct11r') else 32
-    phys = int(profile in ('ct10ip', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc'))
+    phys = int(profile in ('ct10ip', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11ipvs', 'ct11vlan', 'ct11edge'))
     rule = 'drops=1 accepted=1 delivered=1' if delta else 'drops=0 accepted=0 delivered=2'
     match = 'physdev' if phys else 'ipv4'
     for n, src in enumerate([1, 2, 1, 2]):
         lines.append(f'PLK_NET cycle={n} udp=32 forwarded={delta} physdev_registered={phys}')
         lines.append(f'PLK_MTU cycle={n} ipv6=2 df_rejected=2 ipv4_reassembled=2')
-        if profile in ('ct11recent', 'ct11svc'):
+        if profile in ('ct11recent', 'ct11svc', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
             lines.append(f'PLK_RECENT cycle={n} src={src} entries=1')
         lines.append(f'PLK_RULE cycle={n} src={src} match={match} {rule}')
     lines.extend(['PLK_TEST isolated-bridge PASS', f'PLK_DONE {profile} failures=0'])
@@ -36,7 +40,7 @@ def trace(profile):
 class GuestChecks(unittest.TestCase):
     def test_markers(self):
         with redirect_stdout(io.StringIO()):
-            for p in ['ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc']:
+            for p in ['ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11ipvs', 'ct11vlan', 'ct11edge']:
                 validate(p, trace(p), 0)
 
     def test_fail_closed(self):
@@ -56,7 +60,7 @@ class GuestChecks(unittest.TestCase):
                            ('ct11bp', 'PLK_RACE'), ('ct10ip', 'match=physdev'), ('ct10ip', 'src=2'),
                            ('ct11bpx', 'restored=4'), ('ct11bpx', 'ipv6=2'), ('ct11r', 'busy=4'),
                            ('ct11bp', 'df_rejected=2'), ('ct11bp', 'ipv4_reassembled=2'),
-                           ('ct11svc', 'entries=1'), ('ct11set', 'ipset-lifecycle'),
+                           ('ct11edge', 'bridge-vlan'), ('ct11ipvs', 'ipvs-services'), ('ct11svc', 'entries=1'), ('ct11set', 'ipset-lifecycle'),
                            ('ct11bp', 'drops=1'), ('ct11bp', 'forwarded=32')]:
                 with self.subTest(profile=p, key=key), self.assertRaises(ValueError):
                     validate(p, trace(p).replace(key, key+'0', 1), 0)

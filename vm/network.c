@@ -15,7 +15,9 @@
 #include <linux/netfilter/nf_nat.h>
 #include <linux/netfilter/nfnetlink.h>
 #include <linux/netfilter/ipset/ip_set.h>
+#include <sys/mount.h>
 #include <poll.h>
+#include <linux/ip_vs.h>
 #include <sched.h>
 #include <stdlib.h>
 #include <sys/ioctl.h>
@@ -214,7 +216,7 @@ static int forward_count(int fd, unsigned long long *count, bool first)
 
 static bool has_recent(void)
 {
-    return !strcmp(PROFILE, "ct11recent") || !strcmp(PROFILE, "ct11svc");
+    return !strcmp(PROFILE, "ct11recent") || service_stack();
 }
 
 // Use the ipset netlink API in a private namespace. A negative test must
@@ -488,7 +490,7 @@ static int cycle(bool filtering, bool physdev, int round)
         found |= !strcmp(line, "physdev\n");
         set_match |= !strcmp(line, "set\n");
     }
-    CHECK(set_match == (!strcmp(PROFILE, "ct11set") || !strcmp(PROFILE, "ct11svc")));
+    CHECK(set_match == (!strcmp(PROFILE, "ct11set") || service_stack()));
     fclose(matches);
     CHECK(found == physdev);
     int fd = socket(AF_INET, SOCK_RAW, IPPROTO_RAW);
@@ -518,5 +520,61 @@ int bridge_test(bool filtering, bool physdev)
 {
     for (int i = 0; i < 4; i++)
         CHECK(!cycle(filtering, physdev, i));
+    return 0;
+}
+
+// Verify both protocol handlers and the RR scheduler in a fresh namespace.
+int ipvs_test(void)
+{
+    CHECK(!unshare(CLONE_NEWNET));
+    int fd = socket(AF_INET, SOCK_RAW, IPPROTO_RAW);
+    CHECK(fd >= 0);
+    struct ip_vs_getinfo info;
+    socklen_t len = sizeof(info);
+    CHECK(!getsockopt(fd, IPPROTO_IP, IP_VS_SO_GET_INFO, &info, &len));
+    CHECK(len == sizeof(info) && info.num_services == 0);
+    for (int i = 0; i < 2; i++) {
+        struct {
+            struct ip_vs_service_user svc;
+            struct ip_vs_dest_user dest;
+        } pair = {.svc = {.protocol = i ? IPPROTO_UDP : IPPROTO_TCP,
+                          .addr = address(90).sin_addr.s_addr, .port = htons(8080),
+                          .sched_name = "rr", .netmask = 0xffffffffu},
+                  .dest = {.addr = address(91).sin_addr.s_addr, .port = htons(8081),
+                           .conn_flags = IP_VS_CONN_F_MASQ, .weight = 1}};
+        CHECK(!setsockopt(fd, IPPROTO_IP, IP_VS_SO_SET_ADD, &pair.svc, sizeof(pair.svc)));
+        CHECK(!setsockopt(fd, IPPROTO_IP, IP_VS_SO_SET_ADDDEST, &pair, sizeof(pair)));
+        struct ip_vs_service_entry entry = {.protocol = pair.svc.protocol, .addr = pair.svc.addr,
+                                            .port = pair.svc.port};
+        len = sizeof(entry);
+        CHECK(!getsockopt(fd, IPPROTO_IP, IP_VS_SO_GET_SERVICE, &entry, &len));
+        CHECK(len == sizeof(entry) && entry.num_dests == 1 && !strcmp(entry.sched_name, "rr"));
+        CHECK(!setsockopt(fd, IPPROTO_IP, IP_VS_SO_SET_DELDEST, &pair, sizeof(pair)));
+        CHECK(!setsockopt(fd, IPPROTO_IP, IP_VS_SO_SET_DEL, &pair.svc, sizeof(pair.svc)));
+        len = sizeof(info);
+        CHECK(!getsockopt(fd, IPPROTO_IP, IP_VS_SO_GET_INFO, &info, &len) && !info.num_services);
+    }
+    close(fd);
+    return 0;
+}
+
+int vlan_test(void)
+{
+    CHECK(!unshare(CLONE_NEWNET));
+    CHECK(!create_link("lab0", NULL));
+    const char *path = "/sys/class/net/lab0/bridge/vlan_filtering";
+    // Mount sysfs in the network namespace that owns the bridge.
+    CHECK(!unshare(CLONE_NEWNS));
+    CHECK(!mount("sysfs", "/sys", "sysfs", 0, NULL));
+    for (int i = 0; i < 3; i++) {
+        char val = '0' + i % 2, got;
+        if (i) {
+            int fd = open(path, O_WRONLY);
+            CHECK(fd >= 0 && write(fd, &val, 1) == 1 && !close(fd));
+        }
+        int fd = open(path, O_RDONLY);
+        CHECK(fd >= 0 && read(fd, &got, 1) == 1 && got == val && !close(fd));
+    }
+    CHECK(!umount("/sys"));
     return 0;
 }

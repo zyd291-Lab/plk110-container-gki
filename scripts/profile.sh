@@ -4,7 +4,7 @@ fragments=("$root/config/gki.fragment" "$root/config/$PROFILE.fragment")
 binder_ipc=0
 patch_profile=$PROFILE
 case "$PROFILE" in
-  ct11set|ct11recent|ct11svc) patch_profile=ct11bpx;;
+  ct11set|ct11recent|ct11svc|ct11ipvs|ct11vlan|ct11edge) patch_profile=ct11bpx;;
 esac
 case "$patch_profile" in
   ct0|ct2|ct3|ct4p|ct4u|ct2b|ct2v|ct2m|ct2i|ct2x|ct3p|ct3d|ct7ip|ct7l|ct7b|ct8f|ct8fp|ct8bp|ct9f|ct9e|ct9p|ct9bp|ct10b) ;;

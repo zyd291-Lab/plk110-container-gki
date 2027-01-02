@@ -10,3 +10,20 @@
 int bridge_test(bool bridge, bool physdev);
 int ipset_test(void);
 int nat_test(void);
+int vlan_test(void);
+int ipvs_test(void);
+
+static inline bool ipvs_enabled(void)
+{
+    return !strcmp(PROFILE, "ct11ipvs") || !strcmp(PROFILE, "ct11edge");
+}
+
+static inline bool vlan_enabled(void)
+{
+    return !strcmp(PROFILE, "ct11vlan") || !strcmp(PROFILE, "ct11edge");
+}
+
+static inline bool service_stack(void)
+{
+    return !strcmp(PROFILE, "ct11svc") || ipvs_enabled() || vlan_enabled();
+}

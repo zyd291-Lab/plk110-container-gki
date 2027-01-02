@@ -40,7 +40,7 @@ def verify_arrays(types, width):
 
 def main(report, image):
     profile = (report / 'profile.txt').read_text().strip()
-    if profile not in ('ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc'):
+    if profile not in ('ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
         raise ValueError('not a PIDS experiment')
     _, imports, exports = binder_matrix.load(report)
     split = profile != 'ct11r'
@@ -63,8 +63,12 @@ def main(report, image):
     if extra != (56, (('freezer', 0, 0), ('pids_state', 192, 0),
                       ('nr_dying_pids', 256, 0), ('pids_csets', 320, 0))):
         raise ValueError('extension layout changed')
-    if profile in ('ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc'):
-        net = merge_guard.digest(bridge_layout.read(image, prefix=True)) == merge_guard.BRIDGE
+    if profile in ('ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
+        snapshot = bridge_layout.read(image, prefix=True)
+        net = merge_guard.digest(snapshot) == merge_guard.BRIDGE
+        print('Bridge vs CT9BP:', net)
+        for key, shape in sorted(snapshot[0].items()):
+            print('Bridge shape', key, shape[0], merge_guard.digest(shape))
     else:
         net = merge_guard.digest({k: shapes[k] for k in bridge_layout.WATCH}) == NET
     if not (same and all(checks) and net):

@@ -457,7 +457,7 @@ int main(void)
     container = strcmp(PROFILE, "ct10b") != 0;
     physdev = !strcmp(PROFILE, "ct10ip") || !strcmp(PROFILE, "ct11bpx") ||
               !strcmp(PROFILE, "ct11set") || !strcmp(PROFILE, "ct11recent") ||
-              !strcmp(PROFILE, "ct11svc");
+              service_stack();
     bridge = physdev || !strncmp(PROFILE, "ct10", 4) || !strcmp(PROFILE, "ct11bp");
     if (container) {
         test("userns-map", user_mapping);
@@ -474,8 +474,12 @@ int main(void)
         test("device-policy-v2", device_policy);
         test("ipv4-nat", nat_test);
     }
-    if (!strcmp(PROFILE, "ct11set") || !strcmp(PROFILE, "ct11svc"))
+    if (!strcmp(PROFILE, "ct11set") || service_stack())
         test("ipset-lifecycle", ipset_test);
+    if (ipvs_enabled())
+        test("ipvs-services", ipvs_test);
+    if (vlan_enabled())
+        test("bridge-vlan", vlan_test);
     test("isolated-bridge", network);
     printf("PLK_DONE %s failures=%d\n", PROFILE, failures);
     sync();
