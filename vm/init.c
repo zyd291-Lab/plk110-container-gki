@@ -25,6 +25,7 @@
 #include <sys/xattr.h>
 #include <unistd.h>
 #include "probe.h"
+#include "../tools/frame_scene.h"
 
 static bool container, bridge, physdev;
 static int failures;
@@ -309,6 +310,32 @@ static int check_clamp(int floor, int ceiling)
     return 0;
 }
 
+static int scene_write(const char *value)
+{
+    return put("/cg/frame/cpu.uclamp.min", value);
+}
+
+static int scene_replay(void)
+{
+    struct frame_scene s = { .game = 42, .original = "25.00\n" };
+    /* Capture the actual pre-scene request, not the effective ceiling. */
+    char original[32];
+    FILE *f = fopen("/cg/frame/cpu.uclamp.min", "r");
+    CHECK(f && fgets(original, sizeof(original), f));
+    fclose(f);
+    CHECK(!strcmp(original, "25.00\n"));
+    s.original = original;
+    for (int i = 0; i < 5; i++) {
+        CHECK(!frame_scene_step(&s, 42, true, false, 120, 2000, 1, scene_write));
+        CHECK(s.applied && !check_clamp(508, 512));
+        CHECK(!frame_scene_step(&s, i == 0 ? 43 : 42, i != 1, i == 2, 120,
+                                i == 3 ? 9000 : 2000, i == 4 ? 3 : 1, scene_write));
+        CHECK(!s.applied && !check_clamp(256, 512));
+    }
+    puts("PLK_SCENE entries=5 restored=5 pid=1 background=1 native=1 stale=1 buffered=1");
+    return 0;
+}
+
 static int cpu_clamp(void)
 {
     CHECK(!unshare(CLONE_NEWNS));
@@ -332,6 +359,7 @@ static int cpu_clamp(void)
         CHECK(!check_clamp(0, 512));
         CHECK(!put(min_file, "25.00\n"));
         CHECK(!check_clamp(256, 512));
+        CHECK(!scene_replay());
     }
     CHECK(!put("/cg/background/cgroup.procs", "0\n"));
     CHECK(!check_clamp(0, 512));

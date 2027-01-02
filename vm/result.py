@@ -27,6 +27,10 @@ def validate(profile, text, status):
             clamps[1:1] = ['PLK_CLAMP min=244 max=1024', 'PLK_CLAMP min=508 max=1024',
                            'PLK_CLAMP min=512 max=512', 'PLK_CLAMP min=0 max=512',
                            'PLK_CLAMP min=256 max=512']
+            clamps[6:6] = ['PLK_CLAMP min=508 max=512', 'PLK_CLAMP min=256 max=512'] * 5
+    scene = ['PLK_SCENE entries=5 restored=5 pid=1 background=1 native=1 stale=1 buffered=1'] if profile == 'ct11frame' else []
+    if [s for s in markers if s.startswith('PLK_SCENE')] != scene:
+        raise ValueError('invalid frame scene handoff')
     if [s for s in markers if s.startswith('PLK_CLAMP')] != clamps:
         raise ValueError('wrong effective utilization clamps after migration')
     roots = [s for s in markers if s.startswith('PLK_ROOT')]
@@ -93,7 +97,7 @@ def validate(profile, text, status):
     if [s for s in markers if s.startswith(('PLK_NET', 'PLK_RULE', 'PLK_RECENT', 'PLK_MTU'))] != network:
         raise ValueError('bridge control/counters failed')
     if len(markers) != (3 + len(expected) + len(network) + len(sets) + len(masq)
-                        + len(clamps) + len(queued) + len(roots) + len(limits) + len(ipvs) + len(tunnels) + len(links) + 3 * int(profile.startswith('ct11'))):
+                        + len(scene) + len(clamps) + len(queued) + len(roots) + len(limits) + len(ipvs) + len(tunnels) + len(links) + 3 * int(profile.startswith('ct11'))):
         raise ValueError('unexpected or duplicate guest marker')
     if markers[-1] != f'PLK_DONE {profile} failures=0':
         raise ValueError('guest did not finish cleanly')

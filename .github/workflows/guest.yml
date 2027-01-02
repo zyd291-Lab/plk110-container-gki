@@ -5,7 +5,7 @@ on:
       suite:
         description: 'all 全部 / regression 桥与 PIDS 对照 / stress 压力 / services 服务网络 / 单项'
         type: choice
-        options: [all, regression, stress, services, ct11fit, ct11tail, ct11set, ct11recent, ct11svc, ct11bpx, ct7i, ct10b, ct10i, ct10ip, ct11r, ct11p, ct11bp]
+        options: [all, regression, stress, services, ct11frame, ct11fit, ct11tail, ct11set, ct11recent, ct11svc, ct11bpx, ct7i, ct10b, ct10i, ct10ip, ct11r, ct11p, ct11bp]
         default: all
         required: true
 permissions:
@@ -23,7 +23,7 @@ jobs:
       max-parallel: 4
       matrix:
         profile: >-
-          ${{ inputs.suite == 'all' && fromJSON('["ct11fit","ct11tail","ct7i","ct10b","ct10i","ct10ip","ct11r","ct11p","ct11bp","ct11bpx","ct11set","ct11recent","ct11svc"]')
+          ${{ inputs.suite == 'all' && fromJSON('["ct11frame","ct11fit","ct11tail","ct7i","ct10b","ct10i","ct10ip","ct11r","ct11p","ct11bp","ct11bpx","ct11set","ct11recent","ct11svc"]')
               || inputs.suite == 'services' && fromJSON('["ct11bpx","ct11set","ct11recent","ct11svc"]')
               || inputs.suite == 'stress' && fromJSON('["ct11bpx","ct11bp","ct11p","ct11r"]')
               || inputs.suite == 'regression' && fromJSON('["ct11bp","ct11p","ct10i","ct10ip"]')
@@ -40,6 +40,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 vm/source.py
+      - name: Export public module certificate and KMI policy inputs
+        if: matrix.profile == 'ct11frame'
+        run: python3 -B -m tools.frame_policy
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: matrix.profile == 'ct11frame'
+        with:
+          name: ct11frame-module-policy
+          path: module-policy/
+          if-no-files-found: error
       - name: 提取锁定公开镜像中的内嵌类型布局
         run: python3 -m tools.embedded "$PROFILE" "$RUNNER_TEMP/Image" > embedded.json
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

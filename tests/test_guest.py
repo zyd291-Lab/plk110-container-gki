@@ -32,6 +32,8 @@ def trace(profile):
             lines[at+1:at+1] = ['PLK_CLAMP min=244 max=1024', 'PLK_CLAMP min=508 max=1024',
                            'PLK_CLAMP min=512 max=512', 'PLK_CLAMP min=0 max=512',
                            'PLK_CLAMP min=256 max=512']
+            lines[at+6:at+6] = ['PLK_CLAMP min=508 max=512', 'PLK_CLAMP min=256 max=512'] * 5 + [
+                'PLK_SCENE entries=5 restored=5 pid=1 background=1 native=1 stale=1 buffered=1']
     if profile in ('ct11set', 'ct11svc', 'ct11tail', 'ct11fit', 'ct11frame', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
         lines.extend(['PLK_TEST ipset-lifecycle PASS', 'PLK_SET probes=6 drops=2 delivered=4 removed=2',
                       'PLK_TEST ipset-traffic PASS'])
@@ -86,7 +88,7 @@ class GuestChecks(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             for p, key in [('ct11bpx', 'device-policy-v2'), ('ct11p', 'delivered=2'), ('ct11bp', 'accepted=1'), ('ct11bp', 'drained=32'),
                            ('ct11bp', 'PLK_RACE'), ('ct10ip', 'match=physdev'), ('ct10ip', 'src=2'),
-                           ('ct11frame', 'min=508'), ('ct11fit', 'max=512'), ('ct11tail', 'physical_pairs=4'), ('ct11svc', 'reinjected=2'), ('ct11svc', 'macvlan-bridge'), ('ct11set', 'ipvlan-l2'), ('ct11bp', 'reverse=4'),
+                           ('ct11frame', 'restored=5'), ('ct11frame', 'min=508'), ('ct11fit', 'max=512'), ('ct11tail', 'physical_pairs=4'), ('ct11svc', 'reinjected=2'), ('ct11svc', 'macvlan-bridge'), ('ct11set', 'ipvlan-l2'), ('ct11bp', 'reverse=4'),
                            ('ct11svc', 'cross_delivery=0'), ('ct11set', 'unicast=4'), ('ct11p', 'broadcast=4'),
                            ('ct11bpx', 'restored=4'), ('ct11bpx', 'ipv6=2'), ('ct11r', 'busy=4'),
                            ('ct11bp', 'df_rejected=2'), ('ct11bp', 'ipv4_reassembled=2'),
