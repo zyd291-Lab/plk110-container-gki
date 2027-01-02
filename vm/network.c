@@ -16,6 +16,7 @@
 #include <linux/netfilter/nfnetlink.h>
 #include <linux/netfilter/ipset/ip_set.h>
 #include <sys/mount.h>
+#include <linux/netfilter/xt_set.h>
 #include <poll.h>
 #include <linux/ip_vs.h>
 #include <sched.h>
@@ -185,7 +186,8 @@ static int endpoint(const char *port, const char *peer, int host, int hub, int *
     memcpy(&req.ifr_netmask, &mask, sizeof(mask));
     CHECK(!ioctl(*udp, SIOCSIFNETMASK, &req));
     CHECK(!configure_link(peer, 0, 0));
-    CHECK(!setup6(peer, host, udp6));
+    if (udp6)
+        CHECK(!setup6(peer, host, udp6));
     CHECK(!bind(*udp, (void *)&ip, sizeof(ip)));
     struct timeval timeout = {.tv_sec = 2};
     CHECK(!setsockopt(*udp, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)));
@@ -576,5 +578,72 @@ int vlan_test(void)
         CHECK(fd >= 0 && read(fd, &got, 1) == 1 && got == val && !close(fd));
     }
     CHECK(!umount("/sys"));
+    return 0;
+}
+
+// Keep the same rule installed while membership changes in the bridge namespace.
+int set_traffic(void)
+{
+    CHECK(!unshare(CLONE_NEWNET));
+    int hub = open("/proc/self/ns/net", O_RDONLY | O_CLOEXEC);
+    CHECK(hub >= 0 && !create_link("lab0", NULL) && !configure_link("lab0", 0, 0));
+    int left, right;
+    CHECK(!endpoint("port1", "left", 1, hub, &left, NULL));
+    CHECK(!endpoint("port2", "right", 2, hub, &right, NULL));
+    int sys = open("/proc/sys/net/bridge/bridge-nf-call-iptables", O_WRONLY);
+    CHECK(sys >= 0 && write(sys, "1\n", 2) == 2 && !close(sys));
+    int nl = socket(AF_NETLINK, SOCK_RAW, NETLINK_NETFILTER);
+    int fd = socket(AF_INET, SOCK_RAW, IPPROTO_RAW);
+    CHECK(nl >= 0 && fd >= 0);
+    CHECK(!set_command(nl, IPSET_CMD_CREATE, "hash:ip", 0, 0));
+    struct ip_set_req_get_set get = {.op = IP_SET_OP_GET_BYNAME, .version = IPSET_PROTOCOL,
+                                     .set.name = "lab"};
+    socklen_t len = sizeof(get);
+    CHECK(!getsockopt(fd, IPPROTO_IP, SO_IP_SET, &get, &len));
+    CHECK(len == sizeof(get) && get.set.index != IPSET_INVALID_ID);
+    unsigned match = XT_ALIGN(sizeof(struct xt_entry_match) + sizeof(struct xt_set_info_match_v1));
+    unsigned extra = sizeof(struct ipt_entry) + match + XT_ALIGN(sizeof(struct xt_standard_target));
+    struct ipt_replace *table;
+    CHECK(!insert_rule(fd, "filter", NF_INET_FORWARD, extra, &table));
+    struct ipt_entry *rule = (void *)((char *)table->entries + table->hook_entry[NF_INET_FORWARD]);
+    rule->ip.proto = IPPROTO_UDP;
+    rule->target_offset = sizeof(*rule) + match;
+    rule->next_offset = extra;
+    struct xt_entry_match *m = (void *)rule->elems;
+    m->u.user.match_size = match;
+    m->u.user.revision = 1;
+    strcpy(m->u.user.name, "set");
+    struct xt_set_info_match_v1 *p = (void *)m->data;
+    p->match_set.index = get.set.index;
+    p->match_set.dim = IPSET_DIM_ONE;
+    p->match_set.flags = IPSET_DIM_ONE_SRC;
+    struct xt_standard_target *t = (void *)((char *)rule + rule->target_offset);
+    t->target.u.user.target_size = XT_ALIGN(sizeof(*t));
+    t->verdict = -NF_DROP - 1;
+    CHECK(!commit_rule(fd, table));
+    // Empty, member, reverse non-member, removed, opposite member, removed.
+    const int sources[] = {1, 1, 2, 1, 2, 2};
+    unsigned long long denied = 0;
+    for (int i = 0; i < 6; i++) {
+        int src = sources[i], a = src == 1 ? left : right, b = src == 1 ? right : left;
+        bool drop = i == 1 || i == 4;
+        if (drop || i == 3 || i == 5)
+            CHECK(!set_command(nl, drop ? IPSET_CMD_ADD : IPSET_CMD_DEL, "hash:ip", src, 0));
+        int msg = 6000 + i, got = -1;
+        struct sockaddr_in dst = address(3 - src);
+        CHECK(sendto(a, &msg, sizeof(msg), 0, (void *)&dst, sizeof(dst)) == sizeof(msg));
+        if (drop) {
+            struct pollfd watch = {.fd = b, .events = POLLIN};
+            CHECK(poll(&watch, 1, 200) == 0);
+            denied++;
+        } else {
+            CHECK(recv(b, &got, sizeof(got), 0) == sizeof(got) && got == msg);
+        }
+        unsigned long long hits, accepted;
+        CHECK(!forward_count(fd, &hits, true) && !forward_count(fd, &accepted, false));
+        CHECK(hits == denied && accepted == i + 1 - denied);
+    }
+    close(left); close(right); close(nl); close(fd); close(hub);
+    puts("PLK_SET probes=6 drops=2 delivered=4 removed=2");
     return 0;
 }

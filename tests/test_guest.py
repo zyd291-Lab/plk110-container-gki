@@ -18,7 +18,8 @@ def trace(profile):
                       'PLK_REBIND busy=4 legacy_denied=4 restored=4', 'PLK_TEST pids-rebind PASS',
                       'PLK_TEST device-policy-v2 PASS', 'PLK_TEST ipv4-nat PASS'])
     if profile in ('ct11set', 'ct11svc', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
-        lines.append('PLK_TEST ipset-lifecycle PASS')
+        lines.extend(['PLK_TEST ipset-lifecycle PASS', 'PLK_SET probes=6 drops=2 delivered=4 removed=2',
+                      'PLK_TEST ipset-traffic PASS'])
     if profile in ('ct11ipvs', 'ct11edge'):
         lines.append('PLK_TEST ipvs-services PASS')
     if profile in ('ct11vlan', 'ct11edge'):
@@ -60,7 +61,7 @@ class GuestChecks(unittest.TestCase):
                            ('ct11bp', 'PLK_RACE'), ('ct10ip', 'match=physdev'), ('ct10ip', 'src=2'),
                            ('ct11bpx', 'restored=4'), ('ct11bpx', 'ipv6=2'), ('ct11r', 'busy=4'),
                            ('ct11bp', 'df_rejected=2'), ('ct11bp', 'ipv4_reassembled=2'),
-                           ('ct11edge', 'bridge-vlan'), ('ct11ipvs', 'ipvs-services'), ('ct11svc', 'entries=1'), ('ct11set', 'ipset-lifecycle'),
+                           ('ct11svc', 'removed=2'), ('ct11set', 'probes=6'), ('ct11edge', 'bridge-vlan'), ('ct11ipvs', 'ipvs-services'), ('ct11svc', 'entries=1'), ('ct11set', 'ipset-lifecycle'),
                            ('ct11bp', 'drops=1'), ('ct11bp', 'forwarded=32')]:
                 with self.subTest(profile=p, key=key), self.assertRaises(ValueError):
                     validate(p, trace(p).replace(key, key+'0', 1), 0)

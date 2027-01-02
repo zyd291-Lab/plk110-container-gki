@@ -482,8 +482,10 @@ int main(void)
         test("device-policy-v2", device_policy);
         test("ipv4-nat", nat_test);
     }
-    if (!strcmp(PROFILE, "ct11set") || service_stack())
+    if (!strcmp(PROFILE, "ct11set") || service_stack()) {
         test("ipset-lifecycle", ipset_test);
+        test("ipset-traffic", set_traffic);
+    }
     if (ipvs_enabled())
         test("ipvs-services", ipvs_test);
     if (vlan_enabled())

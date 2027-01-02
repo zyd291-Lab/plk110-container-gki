@@ -27,3 +27,4 @@ static inline bool service_stack(void)
 {
     return !strcmp(PROFILE, "ct11svc") || ipvs_enabled() || vlan_enabled();
 }
+int set_traffic(void);

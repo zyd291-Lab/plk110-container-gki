@@ -15,7 +15,10 @@ def validate(profile, text, status):
         if text.splitlines().count('PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16') != 1:
             raise ValueError('missing PIDS accounting evidence')
     if profile in ('ct11set', 'ct11svc', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
-        expected.insert(-1, 'ipset-lifecycle')
+        expected[-1:-1] = ['ipset-lifecycle', 'ipset-traffic']
+    sets = [s for s in text.splitlines() if s.startswith('PLK_SET')]
+    if sets != (['PLK_SET probes=6 drops=2 delivered=4 removed=2'] if 'ipset-traffic' in expected else []):
+        raise ValueError('unexpected or missing set traffic counts')
     if profile in ('ct11ipvs', 'ct11edge'):
         expected.insert(-1, 'ipvs-services')
     if profile in ('ct11vlan', 'ct11edge'):
