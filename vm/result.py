@@ -29,7 +29,7 @@ def validate(profile, text, status):
         raise ValueError('wrong or missing guest boot marker')
     if [s for s in markers if s.startswith('PLK_TEST ')] != [f'PLK_TEST {s} PASS' for s in expected]:
         raise ValueError('guest tests failed, missing or duplicated')
-    race = ['PLK_RACE rounds=8 denied=8 permitted=8 migrations=24 drained=8']
+    race = ['PLK_RACE rounds=32 denied=32 permitted=32 migrations=160 drained=32']
     if [s for s in markers if s.startswith('PLK_RACE')] != (race if profile.startswith('ct11') else []):
         raise ValueError('unexpected or missing contention evidence')
     rebind = ['PLK_REBIND busy=4 legacy_denied=4 restored=4']

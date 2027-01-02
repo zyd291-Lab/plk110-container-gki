@@ -248,7 +248,7 @@ static int pids_race(void)
     CHECK(!unshare(CLONE_NEWNS));
     CHECK(!mount("none", "/cg", "cgroup2", 0, NULL));
     CHECK(!put("/cg/cgroup.subtree_control", "+pids\n"));
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < 32; i++) {
         CHECK(!mkdir("/cg/race", 0700));
         CHECK(!put("/cg/race/cgroup.subtree_control", "+pids\n"));
         CHECK(!mkdir("/cg/race/a", 0700) && !mkdir("/cg/race/b", 0700));
@@ -284,6 +284,14 @@ static int pids_race(void)
         CHECK(!read_count("/cg/race/b/pids.current", winner == 'B' ? 2 : 1));
         close(result[0]);
         CHECK(!read_count("/cg/race/pids.current", 3));
+        // Swap the waiting parents while the successful child stays in its original leaf.
+        CHECK(!move_task("/cg/race/b/cgroup.procs", workers[0]));
+        CHECK(!read_count("/cg/race/a/pids.current", winner == 'A' ? 1 : 0));
+        CHECK(!read_count("/cg/race/b/pids.current", winner == 'B' ? 3 : 2));
+        CHECK(!move_task("/cg/race/a/cgroup.procs", workers[1]));
+        CHECK(!read_count("/cg/race/a/pids.current", winner == 'A' ? 2 : 1));
+        CHECK(!read_count("/cg/race/b/pids.current", winner == 'B' ? 2 : 1));
+        CHECK(!read_count("/cg/race/pids.current", 3));
         CHECK(write(release[1], "xx", 2) == 2);
         close(release[1]);
         CHECK(child_ok(workers[0]) && child_ok(workers[1]));
@@ -294,7 +302,7 @@ static int pids_race(void)
     }
     CHECK(!put("/cg/cgroup.subtree_control", "-pids\n"));
     CHECK(!umount("/cg"));
-    puts("PLK_RACE rounds=8 denied=8 permitted=8 migrations=24 drained=8");
+    puts("PLK_RACE rounds=32 denied=32 permitted=32 migrations=160 drained=32");
     return 0;
 }
 

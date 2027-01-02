@@ -3,7 +3,7 @@ import io
 import unittest
 
 from vm.result import validate
-from vm.source import verify, MERGE, PIDS, REPO, BPX
+from vm.source import verify, MERGE, PIDS, REPO, BPX, SERVICES
 
 
 def trace(profile):
@@ -14,7 +14,7 @@ def trace(profile):
     lines.append('PLK_TEST cgroup2 PASS')
     if profile.startswith('ct11'):
         lines.extend(['PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16', 'PLK_TEST pids-limits PASS',
-                      'PLK_RACE rounds=8 denied=8 permitted=8 migrations=24 drained=8', 'PLK_TEST pids-race PASS',
+                      'PLK_RACE rounds=32 denied=32 permitted=32 migrations=160 drained=32', 'PLK_TEST pids-race PASS',
                       'PLK_REBIND busy=4 legacy_denied=4 restored=4', 'PLK_TEST pids-rebind PASS',
                       'PLK_TEST device-policy-v2 PASS', 'PLK_TEST ipv4-nat PASS'])
     if profile in ('ct11set', 'ct11svc', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
@@ -56,7 +56,7 @@ class GuestChecks(unittest.TestCase):
 
     def test_regression_rejects_false_pass(self):
         with redirect_stdout(io.StringIO()):
-            for p, key in [('ct11bpx', 'device-policy-v2'), ('ct11p', 'delivered=2'), ('ct11bp', 'accepted=1'), ('ct11bp', 'drained=8'),
+            for p, key in [('ct11bpx', 'device-policy-v2'), ('ct11p', 'delivered=2'), ('ct11bp', 'accepted=1'), ('ct11bp', 'drained=32'),
                            ('ct11bp', 'PLK_RACE'), ('ct10ip', 'match=physdev'), ('ct10ip', 'src=2'),
                            ('ct11bpx', 'restored=4'), ('ct11bpx', 'ipv6=2'), ('ct11r', 'busy=4'),
                            ('ct11bp', 'df_rejected=2'), ('ct11bp', 'ipv4_reassembled=2'),
@@ -71,6 +71,13 @@ class GuestChecks(unittest.TestCase):
         verify(good, 'ct10b')
         branch = good | dict(id=BPX[0], head_sha=BPX[1], head_branch='ct11-regression')
         verify(branch, 'ct11bpx')
+        service = branch | dict(id=SERVICES[0], head_sha=SERVICES[1])
+        for p in ('ct11set', 'ct11recent', 'ct11svc'):
+            verify(service, p)
+            for bad in [branch, service | dict(head_branch='main'), service | dict(run_attempt=2),
+                        service | dict(head_sha=BPX[1]), service | dict(path='.github/workflows/guest.yml')]:
+                with self.assertRaises(ValueError):
+                    verify(bad, p)
         for bad in [dict(head_branch='main'), dict(head_sha=PIDS[1]), dict(run_attempt=2)]:
             with self.assertRaises(ValueError):
                 verify(branch | bad, 'ct11bpx')

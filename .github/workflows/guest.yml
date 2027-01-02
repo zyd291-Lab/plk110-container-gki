@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       suite:
-        description: 'all 全部 / regression 桥与 PIDS 对照 / 选单项复核'
+        description: 'all 全部 / regression 桥与 PIDS 对照 / stress 压力 / services 服务网络 / 单项'
         type: choice
-        options: [all, regression, stress, ct11bpx, ct7i, ct10b, ct10i, ct10ip, ct11r, ct11p, ct11bp]
+        options: [all, regression, stress, services, ct11set, ct11recent, ct11svc, ct11bpx, ct7i, ct10b, ct10i, ct10ip, ct11r, ct11p, ct11bp]
         default: all
         required: true
 permissions:
@@ -23,7 +23,8 @@ jobs:
       max-parallel: 4
       matrix:
         profile: >-
-          ${{ inputs.suite == 'all' && fromJSON('["ct7i","ct10b","ct10i","ct10ip","ct11r","ct11p","ct11bp"]')
+          ${{ inputs.suite == 'all' && fromJSON('["ct7i","ct10b","ct10i","ct10ip","ct11r","ct11p","ct11bp","ct11bpx","ct11set","ct11recent","ct11svc"]')
+              || inputs.suite == 'services' && fromJSON('["ct11bpx","ct11set","ct11recent","ct11svc"]')
               || inputs.suite == 'stress' && fromJSON('["ct11bpx","ct11bp","ct11p","ct11r"]')
               || inputs.suite == 'regression' && fromJSON('["ct11bp","ct11p","ct10i","ct10ip"]')
               || fromJSON(format('["{0}"]', inputs.suite)) }}
