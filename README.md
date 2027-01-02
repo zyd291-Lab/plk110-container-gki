@@ -318,3 +318,11 @@ python3 -B -m tools.module_graph work/full.tsv work/providers.tsv dist/vmlinux.s
 - [官方 common 的 Makefile](https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8850/blob/4f5102fdbc811bcc0fd952daaa584db66d40c725/Makefile) 对应 6.12.58，KMI 6。三个仓库均无法按实机厂商版本前缀定位到同一提交。本轮保留 6.12.69 基线。
 
 [云端复验 53263764479](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53263764479) 完成 49 项单元测试、CT11SVC 来宾和合并源码补丁复核。
+
+### 第 21 轮 · CT11PRIV 私有 PIDS 扩展
+
+在 CT11TAIL 的配置与网桥路径上增加 `0011`：`cgroup_kmi_ext_info` 只保留原 freezer 内容，PIDS 状态放入内核私有扩展分配；默认根、v1 根和动态 cgroup 各自使用与主体匹配的存储生命周期。原有 PIDS 子系统编号、拆分数组和访问路径不变。
+
+[CT11PRIV 构建 53271514184](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53271514184) 完成。`tools/pids_guard.py` 报告 `cgroup_kmi_ext_info` 为原 24 字节 freezer 布局；`cgroup`、`css_set`、`cgroup_root` 与 CT7I 的所查直接布局一致，公开导出及同源 Binder 导入一致，网桥布局匹配 CT11TAIL。隔离 QEMU 中 PIDS 限额、32 轮并发和 4 轮重绑定通过；同一构建的容器根、资源限制、桥队列及网络检查通过。
+
+这是减少一个 KMI 扩展布局差异的云端候选，不代表完整 OEM ABI、原厂模块加载或真机启动兼容。未下载到手机、未刷入、未重启；仍禁止视为可刷镜像。
