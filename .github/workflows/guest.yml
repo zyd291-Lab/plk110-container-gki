@@ -40,6 +40,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 vm/source.py
+      - name: 提取锁定公开镜像中的内嵌类型布局
+        run: python3 -m tools.embedded "$PROFILE" "$RUNNER_TEMP/Image" > embedded.json
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: embedded-${{ matrix.profile }}
+          path: embedded.json
+          if-no-files-found: error
       - name: 在临时运行器安装 QEMU 和交叉编译依赖
         run: |
           sudo apt-get update -qq
