@@ -18,7 +18,7 @@ IPVS = dict(IP_VS='y', IP_VS_PROTO_TCP='y', IP_VS_PROTO_UDP='y', IP_VS_RR='y', I
 VLAN = {'BRIDGE_VLAN_FILTERING': 'y'}
 SERVICE = SETS | RECENT
 ADDITIONS = {
-    'ct11bpx': {}, 'ct11set': SETS, 'ct11recent': RECENT, 'ct11svc': SERVICE, 'ct11tail': SERVICE, 'ct11priv': SERVICE, 'ct11fit': SERVICE, 'ct11frame': SERVICE,
+    'ct11bpx': {}, 'ct11set': SETS, 'ct11recent': RECENT, 'ct11svc': SERVICE, 'ct11tail': SERVICE, 'ct11priv': SERVICE, 'ct11fit': SERVICE, 'ct11frame': SERVICE, 'ct11gki': SERVICE,
     'ct11ipvs': SERVICE | IPVS, 'ct11vlan': SERVICE | VLAN, 'ct11edge': SERVICE | IPVS | VLAN,
 }
 
@@ -35,6 +35,10 @@ def verify(profile, text):
     if values.get('CONFIG_LOCALVERSION') != f'"-android16-6-plk110-{profile}-4k"':
         raise ValueError('incorrect local version')
     values['CONFIG_LOCALVERSION'] = '"-android16-6-plk110-ct11bpx-4k"'
+    if profile == 'ct11gki':
+        if values.get('CONFIG_SYSTEM_TRUSTED_KEYS') != '"gki-16372235.pem"':
+            raise ValueError('unexpected GKI certificate source')
+        values['CONFIG_SYSTEM_TRUSTED_KEYS'] = '""'
     for key, expected in ADDITIONS[profile].items():
         if values.pop('CONFIG_' + key, None) != expected:
             raise ValueError('unexpected or missing option: ' + key)

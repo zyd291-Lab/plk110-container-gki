@@ -1,6 +1,13 @@
-# 一加 15 PLK110：CT11FRAME 源码与构建
+# 一加 15 PLK110：CT11GKI / CT11FRAME 源码与构建
 
 面向 SM8850、Android 16 GKI 6.12.69、KMI 6、ARM64 4 KiB。源码树为修改后的 **common**，不含闭源厂商驱动、固件、SukiSU、签名密钥、设备分区或刷写工具。未验证 ColorOS 启动，不能直接刷入。
+
+## CT11GKI：原厂 GKI 模块信任适配
+
+以下复现步骤中的 `ct11frame` 和 `CT11FRAME` 分别换为 `ct11gki` 和 `CT11GKI` 即构建新配置。common 与十份补丁不变；区别是独立版本后缀及 `CONFIG_SYSTEM_TRUSTED_KEYS="gki-16372235.pem"`。只适用于对应的 Google GKI 构建，不能泛化到另一版固件。
+
+- 运行器用 `tools/gki_cert.py` 校验 Google 发布的 16372235 ARM64 4K Image.gz 摘要、版本及公开 X.509 证书指纹，生成 `work/common/out/gki-16372235.pem`。不更换构建签名私钥，不接受任意证书或向手机安装证书。内核通过内建可信密钥环同时信任该构建签名者，信任范围是该证书签名的模块，非单个文件。
+- `ct11gki-module-policy` 保存实际 modpost 的受保护导出与许可导入表、内核及配置摘要、内嵌的额外公开证书。QEMU 单独启用 `module.sig_enforce=1`，验证强制签名生效后用原始 Google system_dlkm 中的 `libarc4.ko` 做加载测试，不在手机执行。原厂 vendor 模块、早期启动顺序和游戏服务不在该测试范围。
 
 ## 从 GitHub 免费标准运行器复现
 

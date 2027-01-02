@@ -4,12 +4,12 @@ set -euo pipefail
 [[ $GITHUB_ACTIONS == true && $RUNNER_ENVIRONMENT == github-hosted ]]
 root=$PWD
 PROFILE=${KIT:-ct11svc}
-[[ $PROFILE == ct11svc || $PROFILE == ct11tail || $PROFILE == ct11fit || $PROFILE == ct11frame ]]
+[[ $PROFILE == ct11svc || $PROFILE == ct11tail || $PROFILE == ct11fit || $PROFILE == ct11frame || $PROFILE == ct11gki ]]
 source scripts/base.sh
 source scripts/profile.sh
 out=$root/source-kit
 mkdir "$out"
-if [[ $PROFILE == ct11fit || $PROFILE == ct11frame ]]; then
+if [[ $PROFILE == ct11fit || $PROFILE == ct11frame || $PROFILE == ct11gki ]]; then
     # Reuse the verified checkout but never modify its index or working tree.
     repo=$(head -1 dist/source.txt)
     cd work/common
@@ -38,7 +38,7 @@ git diff --cached --stat "$rev" > "$out/stat.txt"
 git read-tree "$rev"
 git apply --cached --whitespace=error "$out/$PROFILE.patch"
 [[ $(git write-tree) == "$patched" ]]
-if [[ $PROFILE == ct11frame ]]; then
+if [[ $PROFILE == ct11frame || $PROFILE == ct11gki ]]; then
     # Only checked-in inputs and the verified patched index, never common/out.
     stage=$(mktemp -d "$RUNNER_TEMP/plk110-source.XXXXXXXX")
     mkdir "$stage/common" "$stage/manifest" "$root/full-source"
@@ -57,11 +57,11 @@ printf 'repo=%s\nrev=%s\ntree=%s\npatched=%s\nrecipe=%s\n' "$repo" "$rev" "$tree
 cd "$out"
 sha256sum README.md *.fragment *.txt *.patch > SHA256SUMS
 sha256sum -c SHA256SUMS
-if [[ $PROFILE == ct11frame ]]; then
+if [[ $PROFILE == ct11frame || $PROFILE == ct11gki ]]; then
     cp source.txt inputs.txt "$root/dist/"{kernel.config,toolchain.txt,release.txt} "$stage/manifest/"
     git -C "$root" archive --format=tar --prefix=recipe/ HEAD | tar -xf - -C "$stage"
     cp "$root/BUILD-PLK110.md" "$stage/"
     cd "$root/full-source"
-    tar -C "$stage" -cf - BUILD-PLK110.md common recipe manifest | gzip -1 > PLK110-CT11FRAME.tar.gz
-    sha256sum PLK110-CT11FRAME.tar.gz | tee SHA256SUMS
+    tar -C "$stage" -cf - BUILD-PLK110.md common recipe manifest | gzip -1 > PLK110-${PROFILE^^}.tar.gz
+    sha256sum PLK110-${PROFILE^^}.tar.gz | tee SHA256SUMS
 fi

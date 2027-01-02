@@ -5,7 +5,7 @@ on:
       profile:
         description: 'ct0 基线 / split 初筛 / refine 二轮分解及 CT6 / isolate 三轮拆分 / combine CT7 合并 / probe 网络对照 / bindercheck 同源模块 / rustp2 工具链 / rustkleaf 稳定标识 / bridgecheck 桥过滤拆分 / bridgefix 分离扩展 / integrate 合并 / pidscheck PIDS 对照 / services 服务网络三组 / edge IPVS 与网桥 VLAN'
         type: choice
-        options: [ct0, ct1, ct2, ct3, ct4p, ct4u, ct5m, ct5s, split, ct2b, ct2v, ct3p, ct3d, ct6, ct6f, refine, ct2m, ct2i, ct2x, ct6fs, ct6nat, ct6xt, isolate, ct7, ct7s, ct7i, ct7si, ct7ip, ct7l, ct7b, combine, probe, bindercheck, rustp2, rustkleaf, ct8f, ct8fp, ct8bp, bridgecheck, ct9f, ct9e, ct9p, ct9bp, bridgefix, ct10b, ct10i, ct10ip, integrate, ct11r, ct11p, ct11bp, ct11bpx, pidscheck, ct11set, ct11recent, ct11svc, services, ct11ipvs, ct11vlan, ct11edge, ct11tail, ct11priv, ct11fit, ct11frame, edge]
+        options: [ct0, ct1, ct2, ct3, ct4p, ct4u, ct5m, ct5s, split, ct2b, ct2v, ct3p, ct3d, ct6, ct6f, refine, ct2m, ct2i, ct2x, ct6fs, ct6nat, ct6xt, isolate, ct7, ct7s, ct7i, ct7si, ct7ip, ct7l, ct7b, combine, probe, bindercheck, rustp2, rustkleaf, ct8f, ct8fp, ct8bp, bridgecheck, ct9f, ct9e, ct9p, ct9bp, bridgefix, ct10b, ct10i, ct10ip, integrate, ct11r, ct11p, ct11bp, ct11bpx, pidscheck, ct11set, ct11recent, ct11svc, services, ct11ipvs, ct11vlan, ct11edge, ct11tail, ct11priv, ct11fit, ct11frame, ct11gki, edge]
         default: ct0
         required: true
 permissions:
@@ -76,13 +76,27 @@ jobs:
         run: |
           ccache -z
           bash scripts/prepare.sh
+          if [[ $PROFILE == ct11gki ]]; then
+            python3 -B -m tools.gki_cert
+            openssl x509 -inform DER -in public-gki/gki.der -out work/common/out/gki-16372235.pem
+          fi
       - name: 合并配置并检查容器功能及安全选项
         run: bash scripts/build.sh config
       - name: 编译 ARM64 Image 并校验 4K 头部
         run: |
           bash scripts/build.sh image
+          if [[ $PROFILE == ct11gki ]]; then
+            python3 -B -m tools.gki_policy
+          fi
           echo "Image stage: ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
           cat dist/layout.txt dist/oplus-exports.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: matrix.profile == 'ct11gki'
+        with:
+          name: ct11gki-module-policy
+          path: module-policy/
+          if-no-files-found: error
+          retention-days: 14
       - name: 核对同源 Rust Binder 模块的实际导入
         if: inputs.profile == 'bindercheck' || inputs.profile == 'rustp2' || inputs.profile == 'rustkleaf' || startsWith(matrix.profile, 'ct8') || startsWith(matrix.profile, 'ct9') || startsWith(matrix.profile, 'ct10') || startsWith(matrix.profile, 'ct11')
         run: |
@@ -119,23 +133,23 @@ jobs:
           cp dist/Image "$RUNNER_TEMP/Image"
           bash vm/run.sh | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Verify 51 embedded layouts and package source delta
-        if: matrix.profile == 'ct11fit' || matrix.profile == 'ct11frame'
+        if: matrix.profile == 'ct11fit' || matrix.profile == 'ct11frame' || matrix.profile == 'ct11gki'
         run: |
           python3 -B -m tools.fit
           KIT="$PROFILE" bash scripts/export-source.sh
           cp work/layouts.json source-kit/
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: matrix.profile == 'ct11fit' || matrix.profile == 'ct11frame'
+        if: matrix.profile == 'ct11fit' || matrix.profile == 'ct11frame' || matrix.profile == 'ct11gki'
         with:
-          name: PLK110-${{ matrix.profile == 'ct11frame' && 'CT11FRAME' || 'CT11FIT' }}-source
+          name: PLK110-${{ matrix.profile == 'ct11gki' && 'CT11GKI' || matrix.profile == 'ct11frame' && 'CT11FRAME' || 'CT11FIT' }}-source
           path: source-kit/
           if-no-files-found: error
           retention-days: 14
       - name: Upload complete PLK110 common source, recipe and manifest
-        if: matrix.profile == 'ct11frame'
+        if: matrix.profile == 'ct11frame' || matrix.profile == 'ct11gki'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: PLK110-CT11FRAME-full-source
+          name: PLK110-${{ matrix.profile == 'ct11gki' && 'CT11GKI' || 'CT11FRAME' }}-full-source
           path: full-source/
           compression-level: 0
           if-no-files-found: error

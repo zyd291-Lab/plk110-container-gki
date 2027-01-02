@@ -35,7 +35,7 @@ if __name__ == '__main__':
     # CT11P shapes with the original CT10IP freezer.
     if len(shapes) != 51 or digest(shapes) != 'e6b3872df316819d03ce954ca50f0fb4b84a12fe871bf41a5da387c00580786b':
         raise ValueError('unexpected embedded layout')
-    if Path('dist/profile.txt').read_text().strip() == 'ct11frame':
+    if Path('dist/profile.txt').read_text().strip() in ('ct11frame', 'ct11gki'):
         # Public CT11FIT reference from guest 53279555772 (includes 14 sched types).
         shapes = summarize(image, ROOTS + list(SCHED))
         if len(shapes) != 65 or canonical_digest(shapes) != '0b772f19bdb6d30aaf81923eaca803bd0b869b6da0f54c12e2078460f5b6c651':

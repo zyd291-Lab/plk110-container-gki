@@ -5,7 +5,7 @@ import sys
 
 
 def validate(profile, text, status):
-    if profile not in ('ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11priv', 'ct11fit', 'ct11frame', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
+    if profile not in ('ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11priv', 'ct11fit', 'ct11frame', 'ct11gki', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
         raise ValueError('unexpected profile')
     markers = [s for s in text.splitlines() if s.startswith('PLK_')]
     for s in markers:
@@ -17,18 +17,18 @@ def validate(profile, text, status):
         expected[-1:-1] = ['layered-root', 'resource-limits', 'pids-limits', 'pids-race', 'pids-rebind', 'device-policy-v2', 'ipv4-nat', 'routed-nat', 'vxlan-isolation', 'tenant-links']
         if text.splitlines().count('PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16') != 1:
             raise ValueError('missing PIDS accounting evidence')
-    if profile in ('ct11set', 'ct11svc', 'ct11tail', 'ct11priv', 'ct11fit', 'ct11frame', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
+    if profile in ('ct11set', 'ct11svc', 'ct11tail', 'ct11priv', 'ct11fit', 'ct11frame', 'ct11gki', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
         expected[-1:-1] = ['ipset-lifecycle', 'ipset-traffic']
     clamps = []
-    if profile in ('ct11fit', 'ct11frame'):
+    if profile in ('ct11fit', 'ct11frame', 'ct11gki'):
         expected.insert(expected.index('pids-limits'), 'cpu-clamp')
         clamps = ['PLK_CLAMP min=256 max=1024', 'PLK_CLAMP min=0 max=512', 'PLK_CLAMP min=0 max=1024']
-        if profile == 'ct11frame':
+        if profile in ('ct11frame', 'ct11gki'):
             clamps[1:1] = ['PLK_CLAMP min=244 max=1024', 'PLK_CLAMP min=508 max=1024',
                            'PLK_CLAMP min=512 max=512', 'PLK_CLAMP min=0 max=512',
                            'PLK_CLAMP min=256 max=512']
             clamps[6:6] = ['PLK_CLAMP min=508 max=512', 'PLK_CLAMP min=256 max=512'] * 5
-    scene = ['PLK_SCENE entries=5 restored=5 pid=1 background=1 native=1 stale=1 buffered=1'] if profile == 'ct11frame' else []
+    scene = ['PLK_SCENE entries=5 restored=5 pid=1 background=1 native=1 stale=1 buffered=1'] if profile in ('ct11frame', 'ct11gki') else []
     if [s for s in markers if s.startswith('PLK_SCENE')] != scene:
         raise ValueError('invalid frame scene handoff')
     if [s for s in markers if s.startswith('PLK_CLAMP')] != clamps:
@@ -38,7 +38,7 @@ def validate(profile, text, status):
     if roots != ([root] if 'layered-root' in expected else []):
         raise ValueError('missing or inconsistent layered root evidence')
     queued = [s for s in markers if s.startswith('PLK_QUEUE')]
-    if profile in ('ct11svc', 'ct11tail', 'ct11priv', 'ct11fit', 'ct11frame'):
+    if profile in ('ct11svc', 'ct11tail', 'ct11priv', 'ct11fit', 'ct11frame', 'ct11gki'):
         expected.insert(-1, 'bridge-queue')
     if queued != (['PLK_QUEUE held=4 physical_pairs=4 dropped=2 reinjected=2'] if 'bridge-queue' in expected else []):
         raise ValueError('unexpected bridge queue evidence')
@@ -68,6 +68,8 @@ def validate(profile, text, status):
         raise ValueError('missing or inconsistent IPVS backend evidence')
     if profile in ('ct11vlan', 'ct11edge'):
         expected.insert(-1, 'bridge-vlan')
+    if profile == 'ct11gki':
+        expected.insert(0, 'gki-libarc4')
     if status or re.search(r'Kernel panic|BUG:|Oops:|WARNING: CPU:|KASAN:|PLK_ERROR|Call trace:', text):
         raise ValueError(f'abnormal kernel or emulator status: {status}')
     if not markers or markers[0] != f'PLK_BOOT 6.12.69-android16-6-plk110-{profile}-4k':
@@ -84,13 +86,13 @@ def validate(profile, text, status):
     if [s for s in markers if s.startswith('PLK_REBIND')] != (rebind if profile.startswith('ct11') else []):
         raise ValueError('unexpected or missing rebind evidence')
     filtering = int(profile not in ('ct7i', 'ct11r', 'ct11p'))
-    phys = int(profile in ('ct10ip', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11priv', 'ct11fit', 'ct11frame', 'ct11ipvs', 'ct11vlan', 'ct11edge'))
+    phys = int(profile in ('ct10ip', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail', 'ct11priv', 'ct11fit', 'ct11frame', 'ct11gki', 'ct11ipvs', 'ct11vlan', 'ct11edge'))
     match = 'physdev' if phys else 'ipv4'
     network = []
     for i in range(4):
         network.append(f'PLK_NET cycle={i} udp=32 forwarded={32 * filtering} physdev_registered={phys}')
         network.append(f'PLK_MTU cycle={i} ipv6=2 df_rejected=2 ipv4_reassembled=2')
-        if profile in ('ct11recent', 'ct11svc', 'ct11tail', 'ct11priv', 'ct11fit', 'ct11frame', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
+        if profile in ('ct11recent', 'ct11svc', 'ct11tail', 'ct11priv', 'ct11fit', 'ct11frame', 'ct11gki', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
             network.append(f'PLK_RECENT cycle={i} src={1 + i % 2} entries=1')
         network.append(f'PLK_RULE cycle={i} src={1 + i % 2} match={match} drops={filtering} '
                        f'accepted={filtering} delivered={2 - filtering}')

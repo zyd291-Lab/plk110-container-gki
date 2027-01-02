@@ -346,7 +346,7 @@ static int cpu_clamp(void)
     CHECK(!put("/cg/background/cpu.uclamp.max", "50.00\n"));
     CHECK(!put("/cg/frame/cgroup.procs", "0\n"));
     CHECK(!check_clamp(256, 1024));
-    if (!strcmp(PROFILE, "ct11frame")) {
+    if (frame_stack()) {
         const char *min_file = "/cg/frame/cpu.uclamp.min";
         CHECK(!put(min_file, "frame 120 2000 2\n"));
         CHECK(!check_clamp(244, 1024));
@@ -677,6 +677,21 @@ static int device_policy(void)
     return 0;
 }
 
+/* Initramfs contains only the upstream signed module, not a rebuilt copy. */
+static int gki_libarc4(void)
+{
+    char enabled;
+    int fd = open("/sys/module/module/parameters/sig_enforce", O_RDONLY | O_CLOEXEC);
+    CHECK(fd >= 0 && read(fd, &enabled, 1) == 1 && enabled == 'Y');
+    CHECK(!close(fd));
+    fd = open("/libarc4.ko", O_RDONLY | O_CLOEXEC);
+    CHECK(fd >= 0);
+    CHECK(!syscall(SYS_finit_module, fd, "", 0));
+    CHECK(!close(fd));
+    CHECK(!access("/sys/module/libarc4/initstate", F_OK));
+    return 0;
+}
+
 static int network(void)
 {
     return bridge_test(bridge, physdev);
@@ -703,6 +718,8 @@ int main(void)
         perror("mount proc/sysfs");
         return 1;
     }
+    if (!strcmp(PROFILE, "ct11gki"))
+        test("gki-libarc4", gki_libarc4);
     container = strcmp(PROFILE, "ct10b") != 0;
     physdev = !strcmp(PROFILE, "ct10ip") || !strcmp(PROFILE, "ct11bpx") ||
               !strcmp(PROFILE, "ct11set") || !strcmp(PROFILE, "ct11recent") ||
@@ -719,7 +736,7 @@ int main(void)
     if (!strncmp(PROFILE, "ct11", 4)) {
         test("layered-root", layered_root);
         test("resource-limits", resource_limits);
-        if (!strcmp(PROFILE, "ct11fit") || !strcmp(PROFILE, "ct11frame"))
+        if (!strcmp(PROFILE, "ct11fit") || frame_stack())
             test("cpu-clamp", cpu_clamp);
         test("pids-limits", pids_limits);
         test("pids-race", pids_race);
@@ -738,7 +755,7 @@ int main(void)
         test("ipvs-services", ipvs_test);
     if (vlan_enabled())
         test("bridge-vlan", vlan_test);
-    if (!strcmp(PROFILE, "ct11svc") || !strcmp(PROFILE, "ct11tail") || !strcmp(PROFILE, "ct11priv") || !strcmp(PROFILE, "ct11fit") || !strcmp(PROFILE, "ct11frame"))
+    if (!strcmp(PROFILE, "ct11svc") || !strcmp(PROFILE, "ct11tail") || !strcmp(PROFILE, "ct11priv") || !strcmp(PROFILE, "ct11fit") || frame_stack())
         test("bridge-queue", queue_test);
     test("isolated-bridge", network);
     printf("PLK_DONE %s failures=%d\n", PROFILE, failures);

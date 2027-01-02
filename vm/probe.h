@@ -24,9 +24,14 @@ static inline bool vlan_enabled(void)
     return !strcmp(PROFILE, "ct11vlan") || !strcmp(PROFILE, "ct11edge");
 }
 
+static inline bool frame_stack(void)
+{
+    return !strcmp(PROFILE, "ct11frame") || !strcmp(PROFILE, "ct11gki");
+}
+
 static inline bool service_stack(void)
 {
-    return !strcmp(PROFILE, "ct11svc") || !strcmp(PROFILE, "ct11tail") || !strcmp(PROFILE, "ct11priv") || !strcmp(PROFILE, "ct11fit") || !strcmp(PROFILE, "ct11frame") || ipvs_enabled() || vlan_enabled();
+    return !strcmp(PROFILE, "ct11svc") || !strcmp(PROFILE, "ct11tail") || !strcmp(PROFILE, "ct11priv") || !strcmp(PROFILE, "ct11fit") || frame_stack() || ipvs_enabled() || vlan_enabled();
 }
 int set_traffic(void);
 int routed_nat(void);
