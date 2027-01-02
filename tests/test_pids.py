@@ -33,7 +33,7 @@ class PidsTest(unittest.TestCase):
         keys = ('CGROUPS CPUSETS CGROUP_SCHED CGROUP_CPUACCT BLK_CGROUP MEMCG CGROUP_FREEZER '
                 'CGROUP_NET_CLASSID CGROUP_NET_PRIO CGROUP_BPF XFRM BRIDGE NETFILTER SKB_EXTENSIONS NET_NS')
         base = ''.join(f'CONFIG_{key}=y\n' for key in keys.split())
-        for p in ('ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc'):
+        for p in ('ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11tail'):
             text = base + (ROOT / f'config/{p}.fragment').read_text()
             check(p, text)
             for key in ('CGROUP_PIDS', 'CGROUP_FREEZER', 'CGROUP_NET_PRIO', 'CGROUP_BPF'):

@@ -3,7 +3,8 @@
 set -euo pipefail
 [[ $GITHUB_ACTIONS == true && $RUNNER_ENVIRONMENT == github-hosted ]]
 root=$PWD
-PROFILE=ct11svc
+PROFILE=${KIT:-ct11svc}
+[[ $PROFILE == ct11svc || $PROFILE == ct11tail ]]
 source scripts/base.sh
 source scripts/profile.sh
 out=$root/source-kit
@@ -24,17 +25,17 @@ done
 patched=$(git write-tree)
 [[ $patched != "$tree" ]]
 git diff --cached --check "$rev"
-git diff --cached --full-index --binary --no-renames "$rev" > "$out/ct11svc.patch"
+git diff --cached --full-index --binary --no-renames "$rev" > "$out/$PROFILE.patch"
 git diff --cached --stat "$rev" > "$out/stat.txt"
 git read-tree "$rev"
-git apply --cached --whitespace=error "$out/ct11svc.patch"
+git apply --cached --whitespace=error "$out/$PROFILE.patch"
 [[ $(git write-tree) == "$patched" ]]
-git apply -R --cached "$out/ct11svc.patch"
+git apply -R --cached "$out/$PROFILE.patch"
 [[ $(git write-tree) == "$tree" ]]
 cd "$root"
 cp "${fragments[@]}" "$out/"
 sha256sum "${patches[@]}" > "$out/inputs.txt"
-cp scripts/source-kit.md "$out/README.md"
+sed -e "s/ct11svc/$PROFILE/g" -e "s/CT11SVC/${PROFILE^^}/g" -e "s/七份/${#patches[@]} 份/g" scripts/source-kit.md > "$out/README.md"
 printf 'repo=%s\nrev=%s\ntree=%s\npatched=%s\nrecipe=%s\n' "$repo" "$rev" "$tree" "$patched" "$(git rev-parse HEAD)" | tee "$out/source.txt"
 cd "$out"
 sha256sum README.md *.fragment *.txt *.patch > SHA256SUMS

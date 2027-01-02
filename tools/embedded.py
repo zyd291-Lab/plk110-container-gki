@@ -138,6 +138,10 @@ def main():
     shapes = summarize(data)
     if not set(WATCH) <= shapes.keys():
         raise ValueError('missing core layouts')
+    if args.profile == 'ct11tail':
+        # Derived from public CT11P prefixes and CT11SVC extension fields.
+        if digest(shapes) != '6184f7295e6bc2a77448fcede5e2d729e57e2e3c03bc9177420f34389519b5c0':
+            raise ValueError('unexpected embedded layouts for tail experiment')
     print(json.dumps(dict(image=sha, shapes=shapes), separators=(',', ':')))
     return 0
 

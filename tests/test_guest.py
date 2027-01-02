@@ -3,7 +3,7 @@ import io
 import unittest
 
 from vm.result import validate
-from vm.source import verify, MERGE, PIDS, REPO, BPX, SERVICES
+from vm.source import verify, MERGE, PIDS, REPO, BPX, SERVICES, TAIL
 
 
 def trace(profile):
@@ -119,6 +119,11 @@ class GuestChecks(unittest.TestCase):
         verify(good, 'ct10b')
         branch = good | dict(id=BPX[0], head_sha=BPX[1], head_branch='ct11-regression')
         verify(branch, 'ct11bpx')
+        tail = branch | dict(id=TAIL[0], head_sha=TAIL[1])
+        verify(tail, 'ct11tail')
+        for bad in (branch, tail | dict(run_attempt=2), tail | dict(head_branch='main')):
+            with self.assertRaises(ValueError):
+                verify(bad, 'ct11tail')
         service = branch | dict(id=SERVICES[0], head_sha=SERVICES[1])
         for p in ('ct11set', 'ct11recent', 'ct11svc'):
             verify(service, p)
