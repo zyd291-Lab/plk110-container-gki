@@ -7,6 +7,9 @@ import sys
 def validate(profile, text, status):
     if profile not in ('ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
         raise ValueError('unexpected profile')
+    markers = [s for s in text.splitlines() if s.startswith('PLK_')]
+    for s in markers:
+        print(s[:300])
     expected = ['cgroup2', 'isolated-bridge']
     if profile != 'ct10b':
         expected[:0] = ['userns-map', 'pidns-proc', 'posix-ipc', 'binderfs-lifecycle', 'tmpfs-overlay-xattr']
@@ -34,9 +37,6 @@ def validate(profile, text, status):
         raise ValueError('missing or inconsistent IPVS backend evidence')
     if profile in ('ct11vlan', 'ct11edge'):
         expected.insert(-1, 'bridge-vlan')
-    markers = [s for s in text.splitlines() if s.startswith('PLK_')]
-    for s in markers:
-        print(s[:300])
     if status or re.search(r'Kernel panic|BUG:|Oops:|WARNING: CPU:|KASAN:|PLK_ERROR|Call trace:', text):
         raise ValueError(f'abnormal kernel or emulator status: {status}')
     if not markers or markers[0] != f'PLK_BOOT 6.12.69-android16-6-plk110-{profile}-4k':

@@ -839,6 +839,7 @@ int vxlan_test(void)
     for (int side = 0; side < 2; side++) {
         if (side)
             CHECK(!setns(right, CLONE_NEWNET));
+        CHECK(!configure_link("lo", 0, 0));
         const char *link = side ? "east" : "west";
         int fd = socket(AF_INET, SOCK_DGRAM, 0);
         CHECK(fd >= 0 && !assign4(fd, link, address(1+side)));
@@ -854,7 +855,12 @@ int vxlan_test(void)
             dst.sin_addr.s_addr = htonl(INADDR_BROADCAST);
         CHECK(sendto(tx, &msg, sizeof(msg), 0, (void *)&dst, sizeof(dst)) == sizeof(msg));
         struct pollfd ready[] = {{rx[seg], POLLIN, 0}, {rx[1-seg], POLLIN, 0}};
-        CHECK(poll(ready, 2, 2500) == 1 && ready[0].revents == POLLIN);
+        int count = poll(ready, 2, 2500);
+        if (count != 1 || ready[0].revents != POLLIN) {
+            fprintf(stderr, "PLK_ERROR VXLAN probe=%d poll=%d receiver=%d other=%d\n",
+                    i, count, ready[0].revents, ready[1].revents);
+            return 1;
+        }
         socklen_t len = sizeof(seen);
         CHECK(recvfrom(rx[seg], &got, sizeof(got), MSG_TRUNC, (void *)&seen, &len) == sizeof(got));
         CHECK(got == msg && seen.sin_addr.s_addr == inner_ip(1+side, seg).sin_addr.s_addr);
