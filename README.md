@@ -1,6 +1,8 @@
-# 一加 15 PLK110 · GKI 兼容性实验（CT0–CT7）
+# 一加 15 PLK110 · GKI 兼容性实验（CT0–CT11）
 
 **不可刷入。** 已知 CT1 与实机模块存在符号版本冲突。这里是针对 PLK110 开发的构建与验证工具，不是完整欧加内核，也不分发厂商驱动。编译成功不表示可以启动。
+
+当前服务网络实验以 **CT11SVC** 为基线。它合并 PIDS 分离存储、网桥过滤、PHYSDEV、ipset、xt_set 和 xt_recent。CT11BPX 用于隔离服务网络配置差异。IPVS、网桥 VLAN 过滤、SYSVIPC 和 v1 devices 保持关闭。详见[服务网络对照](#服务网络对照)和[第 16 轮复核](#第-16-轮复核)。
 
 手动构建默认 `ct0`：同一 GKI 工具链和 KMI 保护配置，不加容器片段或 Binder IPC 补丁，用于排查构建基线。`ct1` 加入全部容器选项和对应补丁。两者各自保存编译缓存；不是原厂签名构建。用同一套实机模块离线比较两个版本，切勿将手机数据上传到公开 Actions。
 
@@ -10,7 +12,7 @@
 
 - 社区源码 [cctv18](https://github.com/cctv18/android_gki_kernel_common/tree/5fd39602326ec050bf53ae07528e1fe1ecefb531)，备用镜像 TheGreatEclipse/android_kernel_spinel。验证 Git commit 和 tree、KMI、Clang。项目使用源码引用，不在仓库提交整棵内核树。
 - GitHub Actions → PLK110 容器增强 GKI 6.12.69 → Run workflow。保留 GKI CFI、SELinux、版本校验、模块保护，使用独立后缀。保持原始串口配置，不引入串口增强。不是 Google 签名的 GKI，也不是原厂 Kleaf 构建的逐位复现。
-- 产物（成功时）：Image、Image.gz、Image.lz4、编译配置、vmlinux.symvers、工具链、SHA256SUMS。失败时仅有诊断文件，切勿当成镜像。不要导出签名私钥。容器运行仍依赖 Android SELinux、cgroup 层级、网络权限及用户空间，不能保证 Docker、Droidspaces 和浏览器沙箱都可直接运行。
+- 产物（成功时）：Image、Image.gz、Image.lz4、编译配置、vmlinux.symvers、工具链、SHA256SUMS。检查失败时也可能保留含 Image 的诊断产物。严禁将失败任务的镜像当成候选。不要导出签名私钥。容器运行仍依赖 Android SELinux、cgroup 层级、网络权限及用户空间，不能保证 Docker、Droidspaces 和浏览器沙箱都可直接运行。
 - `config/containers.fragment`：PID、IPC、USER 等命名空间，SysV IPC、POSIX 消息队列、cgroup PIDs 和设备控制、tmpfs ACL/xattr、虚拟网卡与网桥过滤。沿用 legacy iptables 路线，未全局修改防火墙。新增用户命名空间和网络功能扩大内核攻击面，不应开放不可信用户访问。
 
 ## 单任务性能控制
@@ -182,7 +184,7 @@ python3 tools/bridge_layout.py work/stock.btf dist/current/ct8bp/data/Image
 
 ### ARM64 虚拟机功能复核（仅 GitHub 临时运行器）
 
-手动选择 `guest.yml` 的 `all`、`regression` 或单个对照。仅接受 `vm/source.py` 列出的本组织主分支、指定构建提交和首次运行的成功任务；检查 GitHub 产物摘要、内部清单、源码提交、工具链、ARM64 4K 头及实际来宾 release。不下载或加载手机模块。产物过期时停止，不会自动换成其他版本、触发重编或发布镜像。
+手动选择 `guest.yml` 的 `all`、`regression`、`stress`、`services` 或单个对照。仅接受 `vm/source.py` 为每个配置指定的组织仓库、分支（`main` 或 `ct11-regression`）、构建提交和首次运行的成功任务。核对 GitHub 产物摘要、内部清单、源码提交和 tree、Rust 标识、ARM64 4K 头、单独锁定的 Image 摘要及来宾 release。不下载或加载手机模块。产物过期时停止，不会自动换成其他版本、触发重编或发布镜像。
 
 用 QEMU `virt` 的 TCG 模拟启动原始 Image 和临时静态 initramfs，无主机目录映射、外接网卡和虚拟磁盘。仅虚拟机使用 PL011 控制台收集输出，不改变手机内核或外设。测试程序只允许作为指定版本的来宾 PID 1 运行，不要在手机或宿主机直接执行。它不模拟 ColorOS、手机固件、真实驱动、AVB 或 Root。
 
@@ -196,7 +198,7 @@ python3 tools/bridge_layout.py work/stock.btf dist/current/ct8bp/data/Image
 
 `0009` 保留既有 8 个控制器的编号及 5 个内联数组长度，给 PIDS 真实编号 8、总计 9 项。动态 css_set 的 PIDS 节点跟随同一分配与 RCU 生命周期，初始对象另设静态存储。cgroup 利用本树已有的 `cgroup_kmi_ext_info`（原为 `ANDROID_KABI_DECLONLY` 类型），将控制器状态、销毁计数和链表放在原 freezer 之后；子组按最终释放时机回收，另处理默认及 v1 根对象。没有新加 CRC 排除标记。哈希、比较、迁移、反向迭代和创建销毁都需要验证，不能据静态尺寸断言认定可靠。
 
-同一次构建使用 `tools/pids_guard.py` 对比 CT7I 的 ABI、编号和数组，并在独立 QEMU 来宾中测试真实 v2 层级限制。叶组限额 3、父组限额 1 时应拒绝 fork；父限额增至 2 应成功，并核对两级 `pids.current`、迁移后计数及组删除，重复 8 轮。静态或运行检查失败不互相覆盖；检查仍不涵盖全部调用方、并发、厂商模块、Android 实机、v1 重绑定或长期压力。严禁将实验镜像作为刷机成品。
+同一次构建使用 `tools/pids_guard.py` 对比 CT7I 的 ABI、编号和数组，并在独立 QEMU 来宾中测试真实 v2 层级限制。叶组限额 3、父组限额 1 时应拒绝 fork；父限额增至 2 应成功，并核对两级 `pids.current`、迁移后计数及组删除，重复 8 轮。静态或运行检查失败不互相覆盖；第 13 轮未覆盖 v1 重绑定。后续的短期并发与重绑定测试仍无法覆盖全部调用方、厂商模块、Android 实机或长期压力。严禁将实验镜像作为刷机成品。
 
 
 ### CT11BPX 与第 14 轮回归
@@ -221,10 +223,46 @@ PIDS 每轮先将两个工作进程迁入限额 1 的同一叶组，核实迁移
 - 对固定社区树 `b34ba95b87be27e889c4e90818ed9b638347f226` 检索五个数组、任务访问器和控制器编号。对应用 0009 的配置，`tools/pids_access.py` 在准备阶段核对树、五份补丁后文件摘要和直接下标清单。代码改动后须重新审阅，不能仅更新摘要。
 - cpuset 的两处固定下标为 0，调度器的 CPU 下标为 1。debug.c 两处动态下标只在 CGROUP_DEBUG 启用时编译，此选项须保持关闭。工具目录不参与内核清单。BPF 自测 profiler.inc.h 按控制器总数遍历原数组，perf 工具也有直接取下标的代码，不能假定外部 BPF 程序或厂商模块的旧内联访问兼容。
 - 默认根的扩展是静态对象。v1 根与尾部扩展共同分配，建根失败和正常销毁都通过 cgroup_free_root 延迟释放。动态子组在建立链表前分配扩展，创建失败在 out_free_cgrp 回收，成功后在 css_free_rwork_fn 的非根路径释放。动态 css_set 的扩展与主体同一次分配，链接分配失败直接释放，正常路径随主体由 kfree_rcu 回收。
-- 以上静态复查和短时测试未覆盖低内存故障注入、v1/v2 重绑定压力、长期 RCU 回收、IPv6、NAT、签名或手机启动。不得据此刷机。
+- 第 14 轮静态复查和短时测试未覆盖低内存故障注入、v1/v2 重绑定压力、长期 RCU 回收、IPv6、NAT、签名或手机启动。不得据此刷机。
 
 [CT11BPX 构建 53238905158](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53238905158) 使用提交 `b0cc0e8`。合并配置与 CT11BP 仅差 PHYSDEV 和 release，9,921 项导出和 245 项同源 Binder 导入与 CT7I、CT10IP、CT11BP 相等，来宾争用与四轮桥端口规则检查通过。
 
 ### 服务网络对照
 
 手动选择 `services` 并行构建 CT11SET、CT11RECENT、CT11SVC。三者沿用 CT11BPX 的补丁和检查。SET 新增 ipset 四类哈希表和 xt_set，来宾验证四类集合的创建销毁及 hash:ip 的增删、存在和不存在。RECENT 新增 xt_recent，在 PHYSDEV 匹配后记录源地址，核对每个新网络命名空间仅记入预期的一条。SVC 合并这两组。测试不涵盖完整集群、实际用户空间工具或手机网络。
+
+[构建 53241784121](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53241784121) 的三组均通过。与 CT11BPX 相比，源码、工具链和七个补丁一致。9,921 项内核导出（含 CRC、类别和命名空间）以及 245 项同源 Rust Binder 导入均相等。
+
+`tools/service_config.py` 在合并配置后检查 CT11BPX 的 2,378 项赋值。先逐项核对本组新增选项（含整数默认值）和 release，再对其余赋值进行规范化摘要比对。遇到意外差异时，先查看完整 `kernel.config` 差异。这个检查与导出、Binder、BTF 和来宾测试分别判定。
+
+### 第 16 轮复核
+
+[运行 53252146309](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53252146309) 在 GitHub 托管运行器上复用了 11 份锁定镜像，11 组均通过各自的来宾检查。CT11R 保留为负对照。每个 CT11 来宾执行以下检查。
+
+- 8 轮父子层级限额，另做 32 轮并发争用，核对 32 次允许、32 次拒绝、160 次迁移和 32 次清空。执行 4 轮 PIDS v1/v2 重绑定，核对占用拒绝、v1 限额和恢复。
+- 验证 cgroup v2 设备策略在子组生效、迁出后恢复访问、解除后重新进入可用。未启用 v1 devices。
+- 在独立网络命名空间验证 IPv4 UDP REDIRECT、三段式路由拓扑下的 MASQUERADE 和回包。三个匹配报文转换并恢复，另有三个绕行对照。桥接测试包含双向 IPv6、IPv4 禁止分片时的拒绝和允许分片后的重组。
+- 两个 VXLAN 共享同一对 veth 和外层 UDP 端口。每端的两个 VNI 使用相同接收端口，收发两端使用不同端口，避免本机广播副本被读作回包。4 个单播和 4 个广播均交付，在观察窗口内没有跨 VNI 误收。MACVLAN bridge 和 IPVLAN L2 各核对双向 8 个报文，未覆盖 L3S。
+- CT11SET 和 CT11SVC 还执行 xt_set 成员增删与逐包计数。6 次探测中 2 次按预期丢弃，4 次交付，删除成员后恢复通行。CT11RECENT 和 CT11SVC 每轮检查端口匹配后记录的源地址。
+
+#### IPVS 和网桥 VLAN 的独立对照
+
+`build.yml` 的 `edge` 在 CT11SVC 基础上并行编译三组。[首次运行 53245848550](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53245848550) 的三组均被静态检查拦截。保留这些组作诊断，不将其加入 `guest.yml` 的镜像白名单。
+
+| 配置 | 内核导出 CRC 变化数 | 观察到的直接布局差异 |
+| --- | ---: | --- |
+| CT11IPVS | 1,235 | `net` 字段签名变化，大小仍为 4,160 字节 |
+| CT11VLAN | 0 | `net_bridge` 从 1,784 增至 1,800 字节，`br_input_skb_cb` 字段签名变化 |
+| CT11EDGE | 1,235 | 同时出现上述两类差异 |
+
+IPVS 测试在新网络命名空间先启用回环接口，再创建 TCP、UDP 轮询服务，读回后端并逐项删除。网桥 VLAN 测试检查开关的写入和读回。它们均未覆盖负载均衡吞吐或带标签帧的实际隔离。兼容性检查一旦失败，来宾结果不会使该构建转为通过。
+
+#### SYSVIPC 和 Rust Binder
+
+使用同一次 [Kleaf 对照构建 53144938433](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53144938433) 的两份 Binder 报告运行以下命令。
+
+```sh
+python3 tools/sysvipc_delta.py path/to/ct7i/binder path/to/ct7si/binder
+```
+
+预期退出码为 2。原名比较发现 2 项移除、2 项新增、23 项共有符号 CRC 变化。两组各有 245 项同源 Binder 导入，双向交叉比对均有 220 项匹配、2 项缺失、23 项冲突。两个 Rust 名称的消歧标记变化涉及 `rb_node` 和 `rb_root`。即使相关 CRC 相等，名称也不能互换。该实验同时改变了 SYSVIPC 和补丁 0002，不能单独归因于其中之一。
