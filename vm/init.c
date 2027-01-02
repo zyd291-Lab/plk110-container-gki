@@ -323,8 +323,8 @@ int main(void)
         return 1;
     }
     container = strcmp(PROFILE, "ct10b") != 0;
-    bridge = !strncmp(PROFILE, "ct10", 4) || !strcmp(PROFILE, "ct11bp");
-    physdev = !strcmp(PROFILE, "ct10ip");
+    bridge = !strncmp(PROFILE, "ct10", 4) || !strcmp(PROFILE, "ct11bp") || !strcmp(PROFILE, "ct11bpx");
+    physdev = !strcmp(PROFILE, "ct10ip") || !strcmp(PROFILE, "ct11bpx");
     if (container) {
         test("userns-map", user_mapping);
         test("pidns-proc", pid_namespace);

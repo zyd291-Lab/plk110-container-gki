@@ -5,7 +5,7 @@ import sys
 
 
 def validate(profile, text, status):
-    if profile not in ('ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp'):
+    if profile not in ('ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp', 'ct11bpx'):
         raise ValueError('unexpected profile')
     expected = ['cgroup2', 'isolated-bridge']
     if profile != 'ct10b':
@@ -27,7 +27,7 @@ def validate(profile, text, status):
     if [s for s in markers if s.startswith('PLK_RACE')] != (race if profile.startswith('ct11') else []):
         raise ValueError('unexpected or missing contention evidence')
     filtering = int(profile not in ('ct7i', 'ct11r', 'ct11p'))
-    phys = int(profile == 'ct10ip')
+    phys = int(profile in ('ct10ip', 'ct11bpx'))
     match = 'physdev' if phys else 'ipv4'
     network = []
     for i in range(4):

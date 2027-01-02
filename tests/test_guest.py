@@ -16,7 +16,7 @@ def trace(profile):
         lines.extend(['PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16', 'PLK_TEST pids-limits PASS',
                       'PLK_RACE rounds=8 denied=8 permitted=8 migrations=24 drained=8', 'PLK_TEST pids-race PASS'])
     delta = 0 if profile in ('ct7i', 'ct11p', 'ct11r') else 32
-    phys = int(profile == 'ct10ip')
+    phys = int(profile in ('ct10ip', 'ct11bpx'))
     rule = 'drops=1 accepted=1 delivered=1' if delta else 'drops=0 accepted=0 delivered=2'
     match = 'physdev' if phys else 'ipv4'
     for n, src in enumerate([1, 2, 1, 2]):
@@ -29,7 +29,7 @@ def trace(profile):
 class GuestChecks(unittest.TestCase):
     def test_markers(self):
         with redirect_stdout(io.StringIO()):
-            for p in ['ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp']:
+            for p in ['ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp', 'ct11bpx']:
                 validate(p, trace(p), 0)
 
     def test_fail_closed(self):

@@ -33,7 +33,7 @@ class PidsTest(unittest.TestCase):
         keys = ('CGROUPS CPUSETS CGROUP_SCHED CGROUP_CPUACCT BLK_CGROUP MEMCG CGROUP_FREEZER '
                 'CGROUP_NET_CLASSID CGROUP_NET_PRIO CGROUP_BPF XFRM BRIDGE NETFILTER SKB_EXTENSIONS NET_NS')
         base = ''.join(f'CONFIG_{key}=y\n' for key in keys.split())
-        for p in ('ct11r', 'ct11p', 'ct11bp'):
+        for p in ('ct11r', 'ct11p', 'ct11bp', 'ct11bpx'):
             text = base + (ROOT / f'config/{p}.fragment').read_text()
             check(p, text)
             for key in ('CGROUP_PIDS', 'CGROUP_FREEZER', 'CGROUP_NET_PRIO', 'CGROUP_BPF'):
@@ -42,6 +42,12 @@ class PidsTest(unittest.TestCase):
             for key in ('CGROUP_DEVICE', 'CGROUP_DEBUG', 'CGROUP_PERF', 'SYSVIPC'):
                 with self.assertRaises(ValueError):
                     check(p, text + 'CONFIG_' + key + '=y\n')
+
+    def test_physdev_only(self):
+        base = (ROOT / 'config/ct11bp.fragment').read_text()
+        combo = (ROOT / 'config/ct11bpx.fragment').read_text()
+        self.assertEqual(combo, base.replace('ct11bp', 'ct11bpx').replace(
+            '# CONFIG_NETFILTER_XT_MATCH_PHYSDEV is not set', 'CONFIG_NETFILTER_XT_MATCH_PHYSDEV=y'))
 
     def test_no_pids_marker(self):
         with redirect_stdout(io.StringIO()), self.assertRaisesRegex(ValueError, 'PIDS accounting'):
