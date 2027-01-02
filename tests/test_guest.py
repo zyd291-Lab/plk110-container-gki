@@ -14,7 +14,8 @@ def trace(profile):
     lines.append('PLK_CONTROLLERS cpuset cpu io memory' + (' pids' if profile.startswith('ct11') else ''))
     lines.append('PLK_TEST cgroup2 PASS')
     if profile.startswith('ct11'):
-        lines.extend(['PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16', 'PLK_TEST pids-limits PASS',
+        lines.extend(['PLK_LIMIT cpu_throttled=1 memory_high=1 oom_kill=0 frozen=1 resumed=1 drained=1',
+                      'PLK_TEST resource-limits PASS', 'PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16', 'PLK_TEST pids-limits PASS',
                       'PLK_RACE rounds=32 denied=32 permitted=32 migrations=160 drained=32', 'PLK_TEST pids-race PASS',
                       'PLK_REBIND busy=4 legacy_denied=4 restored=4', 'PLK_TEST pids-rebind PASS',
                       'PLK_TEST device-policy-v2 PASS', 'PLK_TEST ipv4-nat PASS',
@@ -83,6 +84,12 @@ class GuestChecks(unittest.TestCase):
                                  ('removed=1', 'removed=0'), ('scheduler=rr', 'scheduler=lc')]:
                     with self.subTest(profile=profile, old=old), self.assertRaises(ValueError):
                         validate(profile, original.replace(old, new), 0)
+
+    def test_budget_evidence(self):
+        with redirect_stdout(io.StringIO()):
+            for item in ('cpu_throttled', 'memory_high', 'oom_kill', 'frozen', 'resumed', 'drained'):
+                with self.subTest(item=item), self.assertRaises(ValueError):
+                    validate('ct11svc', trace('ct11svc').replace(item + '=', item + '=9', 1), 0)
 
     def test_no_extra_or_inconsistent_markers(self):
         with redirect_stdout(io.StringIO()):

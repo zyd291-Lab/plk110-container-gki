@@ -4,6 +4,9 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <mqueue.h>
+#include <poll.h>
+#include <sys/mman.h>
+#include <time.h>
 #include <linux/bpf.h>
 #include <sys/syscall.h>
 #include <sched.h>
@@ -169,6 +172,102 @@ static int read_count(const char *path, long expected)
     CHECK(f && fscanf(f, "%ld", &n) == 1);
     fclose(f);
     CHECK(n == expected);
+    return 0;
+}
+
+static int counter(const char *file, const char *key, long *value)
+{
+    FILE *f = fopen(file, "r");
+    CHECK(f);
+    char name[64];
+    long n;
+    while (fscanf(f, "%63s %ld", name, &n) == 2) {
+        if (!strcmp(name, key)) {
+            *value = n;
+            fclose(f);
+            return 0;
+        }
+    }
+    fclose(f);
+    return 1;
+}
+
+static int freeze_group(int freeze)
+{
+    CHECK(!put("/cg/budget/cgroup.freeze", freeze ? "1\n" : "0\n"));
+    for (int i = 0; i < 200; i++) {
+        long state;
+        CHECK(!counter("/cg/budget/cgroup.events", "frozen", &state));
+        if (state == freeze)
+            return 0;
+        usleep(10000);
+    }
+    return 1;
+}
+
+static int budget_worker(int input, int output)
+{
+    CHECK(!put("/cg/budget/cgroup.procs", "0\n"));
+    // Hold four MiB over the soft threshold but below the hard cap.
+    const size_t bytes = 4 * 1024 * 1024;
+    volatile char *buf = mmap(NULL, bytes, PROT_READ | PROT_WRITE,
+                              MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
+    CHECK(buf != MAP_FAILED);
+    for (size_t i = 0; i < bytes; i += 4096)
+        buf[i] = 1;
+    struct timespec start, now;
+    CHECK(!clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &start));
+    do {
+        for (volatile int n = 0; n < 10000; n++) {}
+        CHECK(!clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &now));
+    } while ((now.tv_sec-start.tv_sec)*1000000000L + now.tv_nsec-start.tv_nsec < 75000000L);
+    CHECK(write(output, "R", 1) == 1);
+    char probe;
+    CHECK(read(input, &probe, 1) == 1 && probe == 'Q');
+    CHECK(write(output, "A", 1) == 1);
+    CHECK(!munmap((void *)buf, bytes));
+    return 0;
+}
+
+static int resource_limits(void)
+{
+    CHECK(!unshare(CLONE_NEWNS));
+    CHECK(!mount("none", "/cg", "cgroup2", 0, NULL));
+    CHECK(!put("/cg/cgroup.subtree_control", "+cpu +memory +pids\n"));
+    CHECK(!mkdir("/cg/budget", 0700));
+    CHECK(!put("/cg/budget/cpu.max", "5000 20000\n"));
+    CHECK(!put("/cg/budget/memory.max", "16777216\n"));
+    CHECK(!put("/cg/budget/memory.high", "2097152\n"));
+    CHECK(!put("/cg/budget/pids.max", "1\n"));
+    int req[2], ack[2];
+    CHECK(!pipe(req) && !pipe(ack));
+    pid_t child = fork();
+    if (!child) {
+        close(req[1]); close(ack[0]);
+        _exit(budget_worker(req[0], ack[1]));
+    }
+    CHECK(child > 0);
+    close(req[0]); close(ack[1]);
+    char reply;
+    CHECK(read(ack[0], &reply, 1) == 1 && reply == 'R');
+    long n;
+    CHECK(!read_count("/cg/budget/pids.current", 1));
+    CHECK(!counter("/cg/budget/cpu.stat", "nr_throttled", &n) && n > 0);
+    CHECK(!counter("/cg/budget/memory.events", "high", &n) && n > 0);
+    CHECK(!counter("/cg/budget/memory.events", "oom_kill", &n) && n == 0);
+    CHECK(!freeze_group(1));
+    CHECK(write(req[1], "Q", 1) == 1);
+    struct pollfd ready = {ack[0], POLLIN, 0};
+    CHECK(poll(&ready, 1, 100) == 0);
+    CHECK(!freeze_group(0));
+    CHECK(read(ack[0], &reply, 1) == 1 && reply == 'A');
+    CHECK(child_ok(child));
+    close(req[1]); close(ack[0]);
+    CHECK(!read_count("/cg/budget/pids.current", 0));
+    CHECK(!rmdir("/cg/budget"));
+    CHECK(!put("/cg/cgroup.subtree_control", "-cpu -memory -pids\n"));
+    CHECK(!umount("/cg"));
+    puts("PLK_LIMIT cpu_throttled=1 memory_high=1 oom_kill=0 frozen=1 resumed=1 drained=1");
     return 0;
 }
 
@@ -476,6 +575,7 @@ int main(void)
     }
     test("cgroup2", cgroups);
     if (!strncmp(PROFILE, "ct11", 4)) {
+        test("resource-limits", resource_limits);
         test("pids-limits", pids_limits);
         test("pids-race", pids_race);
         test("pids-rebind", pids_rebind);
