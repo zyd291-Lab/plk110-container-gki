@@ -23,6 +23,7 @@ def trace(profile):
         lines.extend(['PLK_TEST ipset-lifecycle PASS', 'PLK_SET probes=6 drops=2 delivered=4 removed=2',
                       'PLK_TEST ipset-traffic PASS'])
     if profile in ('ct11ipvs', 'ct11edge'):
+        lines.extend(f'PLK_IPVS proto={p} scheduler=rr backend=1 removed=1 services=0' for p in ('tcp', 'udp'))
         lines.append('PLK_TEST ipvs-services PASS')
     if profile in ('ct11vlan', 'ct11edge'):
         lines.append('PLK_TEST bridge-vlan PASS')
@@ -67,6 +68,16 @@ class GuestChecks(unittest.TestCase):
                            ('ct11bp', 'drops=1'), ('ct11bp', 'forwarded=32')]:
                 with self.subTest(profile=p, key=key), self.assertRaises(ValueError):
                     validate(p, trace(p).replace(key, key+'0', 1), 0)
+
+    def test_ipvs_needs_both_protocols_and_backend_readback(self):
+        with redirect_stdout(io.StringIO()):
+            for profile in ('ct11ipvs', 'ct11edge'):
+                original = trace(profile)
+                for old, new in [('proto=tcp', 'proto=udp'), ('proto=udp', 'proto=tcp'),
+                                 ('backend=1', 'backend=0'), ('services=0', 'services=1'),
+                                 ('removed=1', 'removed=0'), ('scheduler=rr', 'scheduler=lc')]:
+                    with self.subTest(profile=profile, old=old), self.assertRaises(ValueError):
+                        validate(profile, original.replace(old, new), 0)
 
     def test_no_extra_or_inconsistent_markers(self):
         with redirect_stdout(io.StringIO()):

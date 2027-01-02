@@ -531,6 +531,9 @@ int bridge_test(bool filtering, bool physdev)
 int ipvs_test(void)
 {
     CHECK(!unshare(CLONE_NEWNET));
+    // A fresh netns can lack RT_TABLE_LOCAL. Bring up loopback before
+    // ip_vs_new_dest checks the backend with inet_addr_type().
+    CHECK(!configure_link("lo", 0, 0));
     int fd = socket(AF_INET, SOCK_RAW, IPPROTO_RAW);
     CHECK(fd >= 0);
     struct ip_vs_getinfo info;
@@ -553,10 +556,28 @@ int ipvs_test(void)
         len = sizeof(entry);
         CHECK(!getsockopt(fd, IPPROTO_IP, IP_VS_SO_GET_SERVICE, &entry, &len));
         CHECK(len == sizeof(entry) && entry.num_dests == 1 && !strcmp(entry.sched_name, "rr"));
+        size_t size = sizeof(struct ip_vs_get_dests) + sizeof(struct ip_vs_dest_entry);
+        struct ip_vs_get_dests *list = calloc(1, size);
+        CHECK(list);
+        list->protocol = pair.svc.protocol;
+        list->addr = pair.svc.addr;
+        list->port = pair.svc.port;
+        list->num_dests = 1;
+        len = size;
+        CHECK(!getsockopt(fd, IPPROTO_IP, IP_VS_SO_GET_DESTS, list, &len));
+        const struct ip_vs_dest_entry *dest = list->entrytable;
+        CHECK(len == size && dest->addr == pair.dest.addr && dest->port == pair.dest.port);
+        CHECK(dest->weight == 1 && (dest->conn_flags & IP_VS_CONN_F_FWD_MASK) == IP_VS_CONN_F_MASQ);
+        free(list);
         CHECK(!setsockopt(fd, IPPROTO_IP, IP_VS_SO_SET_DELDEST, &pair, sizeof(pair)));
+        len = sizeof(entry);
+        CHECK(!getsockopt(fd, IPPROTO_IP, IP_VS_SO_GET_SERVICE, &entry, &len));
+        CHECK(len == sizeof(entry) && !entry.num_dests);
         CHECK(!setsockopt(fd, IPPROTO_IP, IP_VS_SO_SET_DEL, &pair.svc, sizeof(pair.svc)));
         len = sizeof(info);
-        CHECK(!getsockopt(fd, IPPROTO_IP, IP_VS_SO_GET_INFO, &info, &len) && !info.num_services);
+        CHECK(!getsockopt(fd, IPPROTO_IP, IP_VS_SO_GET_INFO, &info, &len));
+        CHECK(len == sizeof(info) && !info.num_services);
+        printf("PLK_IPVS proto=%s scheduler=rr backend=1 removed=1 services=0\n", i ? "udp" : "tcp");
     }
     close(fd);
     return 0;

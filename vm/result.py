@@ -24,6 +24,10 @@ def validate(profile, text, status):
         raise ValueError('unexpected or missing set traffic counts')
     if profile in ('ct11ipvs', 'ct11edge'):
         expected.insert(-1, 'ipvs-services')
+    ipvs = [s for s in text.splitlines() if s.startswith('PLK_IPVS')]
+    protocols = ('tcp', 'udp') if 'ipvs-services' in expected else ()
+    if ipvs != [f'PLK_IPVS proto={p} scheduler=rr backend=1 removed=1 services=0' for p in protocols]:
+        raise ValueError('missing or inconsistent IPVS backend evidence')
     if profile in ('ct11vlan', 'ct11edge'):
         expected.insert(-1, 'bridge-vlan')
     markers = [s for s in text.splitlines() if s.startswith('PLK_')]
@@ -58,7 +62,7 @@ def validate(profile, text, status):
     if [s for s in markers if s.startswith(('PLK_NET', 'PLK_RULE', 'PLK_RECENT', 'PLK_MTU'))] != network:
         raise ValueError('bridge control/counters failed')
     if len(markers) != (3 + len(expected) + len(network) + len(sets) + len(masq)
-                        + 3 * int(profile.startswith('ct11'))):
+                        + len(ipvs) + 3 * int(profile.startswith('ct11'))):
         raise ValueError('unexpected or duplicate guest marker')
     if markers[-1] != f'PLK_DONE {profile} failures=0':
         raise ValueError('guest did not finish cleanly')
