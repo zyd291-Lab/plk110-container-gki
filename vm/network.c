@@ -17,6 +17,8 @@
 #include <linux/netfilter/ipset/ip_set.h>
 #include <sys/mount.h>
 #include <linux/netfilter/xt_set.h>
+#include <linux/route.h>
+#include <linux/sockios.h>
 #include <poll.h>
 #include <linux/ip_vs.h>
 #include <sched.h>
@@ -645,5 +647,118 @@ int set_traffic(void)
     }
     close(left); close(right); close(nl); close(fd); close(hub);
     puts("PLK_SET probes=6 drops=2 delivered=4 removed=2");
+    return 0;
+}
+
+// Two distinct /24s, each with its own endpoint. Only the router namespace
+// has forwarding enabled. The world outside QEMU has no connection to either.
+static int assign4(int fd, const char *name, struct sockaddr_in ip)
+{
+    struct ifreq req = {0};
+    snprintf(req.ifr_name, sizeof(req.ifr_name), "%s", name);
+    memcpy(&req.ifr_addr, &ip, sizeof(ip));
+    CHECK(!ioctl(fd, SIOCSIFADDR, &req));
+    struct sockaddr_in mask = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(0xffffff00u)};
+    memcpy(&req.ifr_netmask, &mask, sizeof(mask));
+    CHECK(!ioctl(fd, SIOCSIFNETMASK, &req));
+    return configure_link(name, 0, 0);
+}
+
+static int routed_leg(int hub, int raw, const char *name, const char *peer,
+                      struct sockaddr_in gateway, struct sockaddr_in host, int *udp)
+{
+    CHECK(!create_link(name, peer) && !assign4(raw, name, gateway));
+    CHECK(!unshare(CLONE_NEWNET));
+    int ns = open("/proc/self/ns/net", O_RDONLY | O_CLOEXEC);
+    CHECK(ns >= 0 && !setns(hub, CLONE_NEWNET));
+    CHECK(!configure_link(peer, IFLA_NET_NS_FD, ns) && !setns(ns, CLONE_NEWNET));
+    *udp = socket(AF_INET, SOCK_DGRAM, 0);
+    CHECK(*udp >= 0 && !assign4(*udp, peer, host));
+    struct rtentry route = {.rt_flags = RTF_UP | RTF_GATEWAY};
+    route.rt_dst.sa_family = route.rt_genmask.sa_family = AF_INET;
+    gateway.sin_port = 0;
+    memcpy(&route.rt_gateway, &gateway, sizeof(gateway));
+    CHECK(!ioctl(*udp, SIOCADDRT, &route));
+    CHECK(!bind(*udp, (void *)&host, sizeof(host)));
+    struct timeval timeout = {.tv_sec = 2};
+    CHECK(!setsockopt(*udp, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)));
+    CHECK(!setns(hub, CLONE_NEWNET));
+    close(ns);
+    return 0;
+}
+
+static int masquerade(int fd, struct in_addr source)
+{
+    unsigned target = XT_ALIGN(sizeof(struct xt_entry_target) +
+                               sizeof(struct nf_nat_ipv4_multi_range_compat));
+    struct ipt_replace *table;
+    CHECK(!insert_rule(fd, "nat", NF_INET_POST_ROUTING, sizeof(struct ipt_entry) + target, &table));
+    struct ipt_entry *rule = (void *)((char *)table->entries + table->hook_entry[NF_INET_POST_ROUTING]);
+    rule->ip.proto = IPPROTO_UDP;
+    rule->ip.src = source;
+    rule->ip.smsk.s_addr = htonl(0xffffffffu);
+    strcpy(rule->ip.outiface, "uplink");
+    memset(rule->ip.outiface_mask, 0xff, sizeof("uplink"));
+    rule->target_offset = sizeof(*rule);
+    rule->next_offset = sizeof(*rule) + target;
+    struct xt_entry_target *t = (void *)rule->elems;
+    t->u.user.target_size = target;
+    strcpy(t->u.user.name, "MASQUERADE");
+    struct nf_nat_ipv4_multi_range_compat *mr = (void *)t->data;
+    mr->rangesize = 1;
+    return commit_rule(fd, table);
+}
+
+int routed_nat(void)
+{
+    CHECK(!unshare(CLONE_NEWNET));
+    int hub = open("/proc/self/ns/net", O_RDONLY | O_CLOEXEC);
+    int raw = socket(AF_INET, SOCK_RAW, IPPROTO_RAW), client, server;
+    CHECK(hub >= 0 && raw >= 0);
+    struct sockaddr_in inside = address(1), src = address(2), outside = address(1), dst = address(2);
+    outside.sin_addr.s_addr = htonl(0xc6336401u);
+    dst.sin_addr.s_addr = htonl(0xc6336402u);
+    CHECK(!routed_leg(hub, raw, "inside", "client", inside, src, &client));
+    CHECK(!routed_leg(hub, raw, "uplink", "server", outside, dst, &server));
+    int sys = open("/proc/sys/net/ipv4/ip_forward", O_WRONLY);
+    CHECK(sys >= 0 && write(sys, "1\n", 2) == 2 && !close(sys));
+    CHECK(!masquerade(raw, src.sin_addr));
+    // Start an independent reverse flow first. The matching flow below has
+    // a different source port, so it cannot reuse this conntrack entry.
+    for (int i = 0; i < 2; i++) {
+        int a = i ? client : server, b = i ? server : client;
+        struct sockaddr_in remote = i ? dst : src;
+        if (!i) {
+            // A distinct socket bound inside the server's namespace.
+            int ns = ioctl(server, SIOCGSKNS);
+            CHECK(ns >= 0 && !setns(ns, CLONE_NEWNET));
+            close(ns);
+            a = socket(AF_INET, SOCK_DGRAM, 0);
+            struct sockaddr_in alt = dst;
+            alt.sin_port = htons(17663);
+            CHECK(a >= 0 && !bind(a, (void *)&alt, sizeof(alt)));
+            struct timeval timeout = {.tv_sec = 2};
+            CHECK(!setsockopt(a, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)));
+            CHECK(!setns(hub, CLONE_NEWNET));
+        }
+        for (int n = 0; n < 3; n++) {
+            int msg = 7100 + 10 * i + n, got = -1;
+            struct sockaddr_in seen;
+            socklen_t len = sizeof(seen);
+            CHECK(sendto(a, &msg, sizeof(msg), 0, (void *)&remote, sizeof(remote)) == sizeof(msg));
+            CHECK(recvfrom(b, &got, sizeof(got), 0, (void *)&seen, &len) == sizeof(got) && got == msg);
+            CHECK(seen.sin_addr.s_addr == (i ? outside : dst).sin_addr.s_addr);
+            CHECK(i ? seen.sin_port != 0 : seen.sin_port == htons(17663));
+            got++;
+            CHECK(sendto(b, &got, sizeof(got), 0, (void *)&seen, len) == sizeof(got));
+            CHECK(recvfrom(a, &got, sizeof(got), 0, (void *)&seen, &len) == sizeof(got));
+            CHECK(got == msg + 1 && seen.sin_addr.s_addr == remote.sin_addr.s_addr &&
+                  seen.sin_port == remote.sin_port);
+        }
+        if (!i)
+            close(a);
+    }
+    close(client); close(server); close(raw); close(hub);
+    puts("PLK_MASQ translated=3 restored=3 bypass=3");
     return 0;
 }

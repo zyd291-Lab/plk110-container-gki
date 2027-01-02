@@ -481,6 +481,7 @@ int main(void)
         test("pids-rebind", pids_rebind);
         test("device-policy-v2", device_policy);
         test("ipv4-nat", nat_test);
+        test("routed-nat", routed_nat);
     }
     if (!strcmp(PROFILE, "ct11set") || service_stack()) {
         test("ipset-lifecycle", ipset_test);

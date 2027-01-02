@@ -11,11 +11,14 @@ def validate(profile, text, status):
     if profile != 'ct10b':
         expected[:0] = ['userns-map', 'pidns-proc', 'posix-ipc', 'binderfs-lifecycle', 'tmpfs-overlay-xattr']
     if profile.startswith('ct11'):
-        expected[-1:-1] = ['pids-limits', 'pids-race', 'pids-rebind', 'device-policy-v2', 'ipv4-nat']
+        expected[-1:-1] = ['pids-limits', 'pids-race', 'pids-rebind', 'device-policy-v2', 'ipv4-nat', 'routed-nat']
         if text.splitlines().count('PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16') != 1:
             raise ValueError('missing PIDS accounting evidence')
     if profile in ('ct11set', 'ct11svc', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
         expected[-1:-1] = ['ipset-lifecycle', 'ipset-traffic']
+    masq = [s for s in text.splitlines() if s.startswith('PLK_MASQ')]
+    if masq != (['PLK_MASQ translated=3 restored=3 bypass=3'] if 'routed-nat' in expected else []):
+        raise ValueError('unexpected or missing routed NAT counts')
     sets = [s for s in text.splitlines() if s.startswith('PLK_SET')]
     if sets != (['PLK_SET probes=6 drops=2 delivered=4 removed=2'] if 'ipset-traffic' in expected else []):
         raise ValueError('unexpected or missing set traffic counts')
