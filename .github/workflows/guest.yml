@@ -48,3 +48,18 @@ jobs:
         run: |
           set -eo pipefail
           bash vm/run.sh | tee -a "$GITHUB_STEP_SUMMARY"
+  source-kit:
+    if: inputs.suite == 'ct11svc' || inputs.suite == 'all'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: 合成 CT11SVC 补丁并双向验证 Git 树
+        run: bash scripts/export-source.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: PLK110-CT11SVC-source
+          path: source-kit/
+          if-no-files-found: error

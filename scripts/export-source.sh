@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Reproduce the CT11SVC changes in a disposable Git index without a kernel build.
+set -euo pipefail
+[[ $GITHUB_ACTIONS == true && $RUNNER_ENVIRONMENT == github-hosted ]]
+root=$PWD
+PROFILE=ct11svc
+source scripts/base.sh
+source scripts/profile.sh
+out=$root/source-kit
+mkdir "$out"
+common=$(mktemp -d "$RUNNER_TEMP/kernel.XXXXXXXX")
+git init -q "$common"
+for repo in cctv18/android_gki_kernel_common TheGreatEclipse/android_kernel_spinel; do
+    if git -C "$common" fetch --no-tags -q --depth=1 "https://github.com/$repo.git" "$rev"; then
+        break
+    fi
+done
+cd "$common"
+[[ $(git rev-parse FETCH_HEAD) == "$rev" && $(git rev-parse 'FETCH_HEAD^{tree}') == "$tree" ]]
+git read-tree "$rev"
+for patch in "${patches[@]}"; do
+    git apply --cached --whitespace=error "$root/$patch"
+done
+patched=$(git write-tree)
+[[ $patched != "$tree" ]]
+git diff --cached --check "$rev"
+git diff --cached --full-index --binary --no-renames "$rev" > "$out/ct11svc.patch"
+git diff --cached --stat "$rev" > "$out/stat.txt"
+git read-tree "$rev"
+git apply --cached --whitespace=error "$out/ct11svc.patch"
+[[ $(git write-tree) == "$patched" ]]
+git apply -R --cached "$out/ct11svc.patch"
+[[ $(git write-tree) == "$tree" ]]
+cd "$root"
+cp "${fragments[@]}" "$out/"
+sha256sum "${patches[@]}" > "$out/inputs.txt"
+cp scripts/source-kit.md "$out/README.md"
+printf 'repo=%s\nrev=%s\ntree=%s\npatched=%s\nrecipe=%s\n' "$repo" "$rev" "$tree" "$patched" "$(git rev-parse HEAD)" | tee "$out/source.txt"
+cd "$out"
+sha256sum README.md *.fragment *.txt *.patch > SHA256SUMS
+sha256sum -c SHA256SUMS
