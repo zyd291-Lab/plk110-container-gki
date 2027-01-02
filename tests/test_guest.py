@@ -56,7 +56,15 @@ def trace(profile):
         if profile in ('ct11recent', 'ct11svc', 'ct11tail', 'ct11fit', 'ct11frame', 'ct11gki', 'ct11ipvs', 'ct11vlan', 'ct11edge'):
             lines.append(f'PLK_RECENT cycle={n} src={src} entries=1')
         lines.append(f'PLK_RULE cycle={n} src={src} match={match} {rule}')
-    lines.extend(['PLK_TEST isolated-bridge PASS', f'PLK_DONE {profile} failures=0'])
+    lines.append('PLK_TEST isolated-bridge PASS')
+    if profile == 'ct11gki':
+        lines.extend(['PLK_CLAMP min=100 max=1024', 'PLK_CLAMP min=122 max=1024',
+                      'PLK_CLAMP min=337 max=1024', 'PLK_CLAMP min=337 max=1024',
+                      'PLK_CLAMP min=512 max=512', 'PLK_CLAMP min=0 max=512',
+                      'PLK_CLAMP min=256 max=512', 'PLK_CLAMP min=508 max=512',
+                      'PLK_CLAMP min=256 max=512', 'PLK_CLAMP min=0 max=1024',
+                      'PLK_TEST android-frame-v1 PASS'])
+    lines.append(f'PLK_DONE {profile} failures=0')
     return '\n'.join(lines)
 
 
@@ -90,7 +98,7 @@ class GuestChecks(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             for p, key in [('ct11bpx', 'device-policy-v2'), ('ct11p', 'delivered=2'), ('ct11bp', 'accepted=1'), ('ct11bp', 'drained=32'),
                            ('ct11bp', 'PLK_RACE'), ('ct10ip', 'match=physdev'), ('ct10ip', 'src=2'),
-                           ('ct11frame', 'restored=5'), ('ct11frame', 'min=508'), ('ct11fit', 'max=512'), ('ct11tail', 'physical_pairs=4'), ('ct11svc', 'reinjected=2'), ('ct11svc', 'macvlan-bridge'), ('ct11set', 'ipvlan-l2'), ('ct11bp', 'reverse=4'),
+                           ('ct11gki', 'min=337'), ('ct11frame', 'restored=5'), ('ct11frame', 'min=508'), ('ct11fit', 'max=512'), ('ct11tail', 'physical_pairs=4'), ('ct11svc', 'reinjected=2'), ('ct11svc', 'macvlan-bridge'), ('ct11set', 'ipvlan-l2'), ('ct11bp', 'reverse=4'),
                            ('ct11svc', 'cross_delivery=0'), ('ct11set', 'unicast=4'), ('ct11p', 'broadcast=4'),
                            ('ct11bpx', 'restored=4'), ('ct11bpx', 'ipv6=2'), ('ct11r', 'busy=4'),
                            ('ct11bp', 'df_rejected=2'), ('ct11bp', 'ipv4_reassembled=2'),

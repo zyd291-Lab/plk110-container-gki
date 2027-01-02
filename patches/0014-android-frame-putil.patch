@@ -1,0 +1,51 @@
+diff --git a/kernel/sched/core.c b/kernel/sched/core.c
+--- a/kernel/sched/core.c
++++ b/kernel/sched/core.c
+@@ -10407,13 +10407,16 @@
+ {
+ 	struct uclamp_request req = { .ret = -EINVAL };
+-	unsigned int fps, elapsed_us, buffers, deadline, ms;
++	unsigned int fps, elapsed_us, buffers, deadline, ms, runtime_us = 0;
+ 	char *rate = strsep(&buf, " ");
+ 	char *elapsed = strsep(&buf, " ");
+-
+-	if (!buf || kstrtouint(rate, 10, &fps) ||
++	char *depth = strsep(&buf, " ");
++
++	if (!depth || kstrtouint(rate, 10, &fps) ||
+ 	    kstrtouint(elapsed, 10, &elapsed_us) ||
+-	    kstrtouint(buf, 10, &buffers))
++	    kstrtouint(depth, 10, &buffers) ||
++	    (buf && kstrtouint(buf, 10, &runtime_us)))
+ 		return req;
+-	if (fps < 30 || fps > 165 || elapsed_us > USEC_PER_SEC) {
++	if (fps < 30 || fps > 165 || elapsed_us > USEC_PER_SEC ||
++	    runtime_us > elapsed_us) {
+ 		req.ret = -ERANGE;
+ 		return req;
+@@ -10432,4 +10435,16 @@
+ 	else if (ms + SCHED_CAPACITY_SCALE / deadline > deadline)
+ 		req.util = ms * (ms + SCHED_CAPACITY_SCALE / deadline - deadline);
++	/*
++	 * Oplus frame_info.c:get_frame_putil(), FRAME_ZONE. Optional CPU
++	 * time for one render thread, not wall time or a sum across CPUs.
++	 * Keep the stronger of the physical and deadline-based requests.
++	 */
++	if (runtime_us) {
++		u64 runtime_ns = (u64)runtime_us * NSEC_PER_USEC;
++		u64 physical = div_u64(runtime_ns << SCHED_CAPACITY_SHIFT,
++				       NSEC_PER_SEC / fps);
++
++		req.util = min_t(u64, max(req.util, physical), SCHED_CAPACITY_SCALE);
++	}
+ 	req.percent = DIV_ROUND_CLOSEST_ULL(req.util * UCLAMP_PERCENT_SCALE,
+ 					   SCHED_CAPACITY_SCALE);
+@@ -10444,6 +10459,6 @@
+ 	struct task_group *tg;
+ 
+-	if (clamp_id == UCLAMP_MIN && cgroup_subsys_on_dfl(cpu_cgrp_subsys) &&
+-	    !strncmp(buf, "frame ", 6))
++	/* Both legacy Android cpuctl and v2 register this file off-root. */
++	if (clamp_id == UCLAMP_MIN && !strncmp(buf, "frame ", 6))
+ 		req = plk_frame_request(strim(buf + 6));
+ 	else

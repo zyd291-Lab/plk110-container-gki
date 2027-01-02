@@ -344,3 +344,13 @@ python3 -B -m tools.module_graph work/full.tsv work/providers.tsv dist/vmlinux.s
 `build.yml` 的 `ct11frame` 在 CT11FIT 上单独加入 0013，参考 [SM8850 get_frame_vutil](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8850/blob/4c03af1d6d462b9573a7a9f85b983c6bae49497a/vendor/oplus/kernel/cpu/sched/frame_boost/frame_info.c#L470-L529) 的默认余量曲线。仅 cgroup v2 的 cpu.uclamp.min 增加写入格式 `frame FPS ELAPSED_US BUFFERS`，FPS 为 30–165，帧内已用时间为 0–1000000 微秒，按整毫秒计算。缓冲数 0/1 使用较短时限，2 使用整帧时限，3 及以上请求下限 0。沿用原有权限、层级上限和读回格式，不改变 v1、普通百分比和 max 写入语义。
 
 仅用于隔离实验的专用渲染组。请求和常规 uclamp 设置一样保持到下一次写入，调用方必须在帧结束或退出时恢复原值；未挂接游戏进程或系统服务，不自动识别帧、不替换 HMBird II。来宾检查同一工作进程的有效下限、上限约束和普通写入恢复；不代表游戏帧率或功耗表现。
+
+### CT11GKI · Android cpuctl 与帧实际负载
+
+按 [构建说明](BUILD-PLK110.md) 复现。0014 只用于本配置，在 0013 之后应用。两版 CT11GKI 请以配方提交、`inputs.txt` 中的 0014 和 Image 摘要区分，不要只看 `uname -r`。
+
+Android 可把 CPU 控制器挂在 v1 `/dev/cpuctl`，同时在 v2 使用 memory。v1 和 v2 非根组共用原有 `cpu.uclamp.min` 写入权限与锁；仅解析显式 `frame FPS ELAPSED_US BUFFERS [RUNTIME_US]` 请求，不改变控制器挂载、原有百分比、`max` 或根组行为。只应由独占管理专用渲染组的调用方使用，不要操作共享的 top-app 组。
+
+- 前三项沿用 CT11FRAME。可选第四项是自帧起点以来单个渲染线程实际消耗的 CPU 微秒数，不能超过帧内已用时间。参考 [SM8850 get_frame_putil()](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8850/blob/4c03af1d6d462b9573a7a9f85b983c6bae49497a/vendor/oplus/kernel/cpu/sched/frame_boost/frame_info.c#L537-L554) 的 FRAME_ZONE 分支，以纳秒计算 `floor(runtime_ns * 1024 / floor(1e9 / FPS))`。本移植取虚拟和实际负载的较大值，饱和到 1024，仍服从组上限。缓冲数 ≥ 3 时请求 0。没有真实 CPU 样本时省略第四项，不用墙钟时间冒充 CPU 时间。
+- `vm/init.c` 的 `android-frame-v1` 在无盘来宾单独挂载 v1 CPU，检查 60/120/165 FPS 输入、错误拒绝、上限、缓冲和原生调度接管恢复。v2 保留原有迁移、场景恢复与容器回归。FPS 是测试输入，不是实测结果。
+- `tools/frame_scene.h` 是调用侧示例，不是 ColorOS 服务。请求持续到下次写入，调用者必须在帧结束、退出、样本超时或原生接管时恢复；没有自动检测或崩溃回收。没有替换原生 HMBird II、改动频率表或关闭温控。

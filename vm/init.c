@@ -371,6 +371,39 @@ static int cpu_clamp(void)
     return 0;
 }
 
+/* ColorOS mounts cpu on v1, independently of the memory hierarchy. */
+static int android_frame(void)
+{
+    const char *file = "/cg/frame/cpu.uclamp.min";
+    const char bad[] = "frame 120 2000 2 2001\n";
+    CHECK(!unshare(CLONE_NEWNS));
+    for (int n = 0; mount("none", "/cg", "cgroup", 0, "cpu"); n++) {
+        CHECK(errno == EBUSY && n < 200);
+        usleep(10000);
+    }
+    CHECK(access("/cg/cpu.uclamp.min", F_OK) == -1 && errno == ENOENT);
+    CHECK(!mkdir("/cg/frame", 0700));
+    CHECK(!put("/cg/frame/cgroup.procs", "0\n"));
+    CHECK(!put(file, "frame 60 2000 2\n") && !check_clamp(100, 1024));
+    CHECK(!put(file, "frame 60 2000 2 2000\n") && !check_clamp(122, 1024));
+    CHECK(!put(file, "frame 165 2000 2 2000\n") && !check_clamp(337, 1024));
+    int fd = open(file, O_WRONLY | O_CLOEXEC);
+    CHECK(fd >= 0 && write(fd, bad, sizeof(bad)-1) == -1 && errno == ERANGE);
+    CHECK(!close(fd) && !check_clamp(337, 1024));
+    CHECK(!put("/cg/frame/cpu.uclamp.max", "50.00\n"));
+    CHECK(!put(file, "frame 120 6000 2 6000\n") && !check_clamp(512, 512));
+    CHECK(!put(file, "frame 120 6000 3 6000\n") && !check_clamp(0, 512));
+    CHECK(!put(file, "25.00\n") && !check_clamp(256, 512));
+    struct frame_scene s = { .game = 42, .original = "25.00\n" };
+    CHECK(!frame_scene_step(&s, 42, true, false, 120, 2000, 1, scene_write));
+    CHECK(s.applied && !check_clamp(508, 512));
+    CHECK(!frame_scene_step(&s, 42, true, true, 120, 2000, 1, scene_write));
+    CHECK(!s.applied && !check_clamp(256, 512));
+    CHECK(!put("/cg/cgroup.procs", "0\n") && !check_clamp(0, 1024));
+    CHECK(!rmdir("/cg/frame") && !umount("/cg"));
+    return 0;
+}
+
 static int resource_limits(void)
 {
     CHECK(!unshare(CLONE_NEWNS));
@@ -758,6 +791,8 @@ int main(void)
     if (!strcmp(PROFILE, "ct11svc") || !strcmp(PROFILE, "ct11tail") || !strcmp(PROFILE, "ct11priv") || !strcmp(PROFILE, "ct11fit") || frame_stack())
         test("bridge-queue", queue_test);
     test("isolated-bridge", network);
+    if (!strcmp(PROFILE, "ct11gki"))
+        test("android-frame-v1", android_frame);
     printf("PLK_DONE %s failures=%d\n", PROFILE, failures);
     sync();
     reboot(RB_POWER_OFF);

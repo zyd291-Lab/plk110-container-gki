@@ -41,7 +41,7 @@ printf '%s\\n' "${fragments[@]}" "${patches[@]}"
                 gki, local, *patches = result.splitlines()
                 self.assertEqual(Path(gki), ROOT / 'config/gki.fragment')
                 self.assertEqual(Path(local), ROOT / 'config' / (name + '.fragment'))
-                self.assertEqual([int(Path(p).name[:4]) for p in patches], [1, 3, 5, 6, 7, 8, 9] + ([11, 12, 13] if name in ("ct11frame", "ct11gki") else [11, 12] if name == "ct11fit" else [10, 11] if name == "ct11priv" else [10] if name == "ct11tail" else []))
+                self.assertEqual([int(Path(p).name[:4]) for p in patches], [1, 3, 5, 6, 7, 8, 9] + ([11, 12, 13, 14] if name == "ct11gki" else [11, 12, 13] if name == "ct11frame" else [11, 12] if name == "ct11fit" else [10, 11] if name == "ct11priv" else [10] if name == "ct11tail" else []))
 
     def test_no_cross_profile_modules(self):
         keys = ('CGROUPS CPUSETS CGROUP_SCHED CGROUP_CPUACCT BLK_CGROUP MEMCG CGROUP_FREEZER '

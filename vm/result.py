@@ -28,6 +28,10 @@ def validate(profile, text, status):
                            'PLK_CLAMP min=512 max=512', 'PLK_CLAMP min=0 max=512',
                            'PLK_CLAMP min=256 max=512']
             clamps[6:6] = ['PLK_CLAMP min=508 max=512', 'PLK_CLAMP min=256 max=512'] * 5
+    if profile == 'ct11gki':
+        clamps += [f'PLK_CLAMP min={low} max={high}' for low, high in (
+            (100, 1024), (122, 1024), (337, 1024), (337, 1024), (512, 512),
+            (0, 512), (256, 512), (508, 512), (256, 512), (0, 1024))]
     scene = ['PLK_SCENE entries=5 restored=5 pid=1 background=1 native=1 stale=1 buffered=1'] if profile in ('ct11frame', 'ct11gki') else []
     if [s for s in markers if s.startswith('PLK_SCENE')] != scene:
         raise ValueError('invalid frame scene handoff')
@@ -70,6 +74,7 @@ def validate(profile, text, status):
         expected.insert(-1, 'bridge-vlan')
     if profile == 'ct11gki':
         expected.insert(0, 'gki-libarc4')
+        expected.append('android-frame-v1')
     if status or re.search(r'Kernel panic|BUG:|Oops:|WARNING: CPU:|KASAN:|PLK_ERROR|Call trace:', text):
         raise ValueError(f'abnormal kernel or emulator status: {status}')
     if not markers or markers[0] != f'PLK_BOOT 6.12.69-android16-6-plk110-{profile}-4k':

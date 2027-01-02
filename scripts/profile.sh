@@ -42,3 +42,4 @@ if [[ $PROFILE == ct11tail || $PROFILE == ct11priv ]]; then patches+=(patches/00
 if [[ $PROFILE == ct11priv || $PROFILE == ct11fit || $PROFILE == ct11frame || $PROFILE == ct11gki ]]; then patches+=(patches/0011-pids-private.patch); fi
 if [[ $PROFILE == ct11fit || $PROFILE == ct11frame || $PROFILE == ct11gki ]]; then patches+=(patches/0012-bridge-private.patch); fi
 if [[ $PROFILE == ct11frame || $PROFILE == ct11gki ]]; then patches+=(patches/0013-frame-vutil.patch); fi
+if [[ $PROFILE == ct11gki ]]; then patches+=(patches/0014-android-frame-putil.patch); fi
