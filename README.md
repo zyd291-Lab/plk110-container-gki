@@ -266,3 +266,9 @@ python3 tools/sysvipc_delta.py path/to/ct7i/binder path/to/ct7si/binder
 ```
 
 预期退出码为 2。原名比较发现 2 项移除、2 项新增、23 项共有符号 CRC 变化。两组各有 245 项同源 Binder 导入，双向交叉比对均有 220 项匹配、2 项缺失、23 项冲突。两个 Rust 名称的消歧标记变化涉及 `rb_node` 和 `rb_root`。即使相关 CRC 相等，名称也不能互换。该实验同时改变了 SYSVIPC 和补丁 0002，不能单独归因于其中之一。
+
+#### 最终复核记录
+
+- [CT11SVC 全量重编 53252829843](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53252829843) 使用 `174e3d5`。配置、镜像、同源 Binder、布局和隔离来宾检查均通过。
+- [三组重编 53251155227](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53251155227) 使用 `bc47e78`。启用来宾回环接口后，两组 IPVS 的 TCP、UDP 后端增删和读回均通过。三组来宾均通过，三组构建仍因静态差异失败，继续隔离。
+- [最终镜像回归 53253013944](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53253013944) 使用 `31ec4d7`。42 项单测通过，11 份锁定镜像合计 132 个来宾测试通过。复用的 CT11SVC 仍来自 53241784121，独立重编没有改动镜像白名单。
