@@ -5,7 +5,7 @@ on:
       suite:
         description: 'all 全部 / regression 桥与 PIDS 对照 / stress 压力 / services 服务网络 / 单项'
         type: choice
-        options: [gki-cert, all, regression, stress, services, ct11frame, ct11fit, ct11tail, ct11set, ct11recent, ct11svc, ct11bpx, ct7i, ct10b, ct10i, ct10ip, ct11r, ct11p, ct11bp]
+        options: [all, regression, stress, services, ct11frame, ct11fit, ct11tail, ct11set, ct11recent, ct11svc, ct11bpx, ct7i, ct10b, ct10i, ct10ip, ct11r, ct11p, ct11bp]
         default: all
         required: true
 permissions:
@@ -15,22 +15,7 @@ concurrency:
   group: plk110-guest-functional
   cancel-in-progress: false
 jobs:
-  gki-cert:
-    if: inputs.suite == 'gki-cert'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 6
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - run: python3 -B -m tools.gki_cert
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: public-gki-cert
-          path: public-gki/gki.der
-          if-no-files-found: error
   guest:
-    if: inputs.suite != 'gki-cert'
     runs-on: ubuntu-24.04
     timeout-minutes: 26
     strategy:

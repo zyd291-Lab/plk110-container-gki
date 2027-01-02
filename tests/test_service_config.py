@@ -7,7 +7,7 @@ from tools import service_config as sc
 class ServiceConfigChecks(unittest.TestCase):
     def setUp(self):
         base = {'CONFIG_LOCALVERSION': '"-android16-6-plk110-ct11bpx-4k"',
-                'CONFIG_VLAN_8021Q': 'm', 'CONFIG_CC_VERSION_TEXT': '"clang=19"'}
+                'CONFIG_SYSTEM_TRUSTED_KEYS': '""', 'CONFIG_VLAN_8021Q': 'm', 'CONFIG_CC_VERSION_TEXT': '"clang=19"'}
         control = patch.object(sc, 'BASE', sc.digest(base))
         control.start()
         self.addCleanup(control.stop)
@@ -16,10 +16,16 @@ class ServiceConfigChecks(unittest.TestCase):
     def test_all_declared_variants(self):
         for profile, additions in sc.ADDITIONS.items():
             text = self.base.replace('ct11bpx', profile)
+            if profile == 'ct11gki':
+                text = text.replace('CONFIG_SYSTEM_TRUSTED_KEYS=""',
+                                    'CONFIG_SYSTEM_TRUSTED_KEYS="gki-16372235.pem"')
             for name, value in additions.items():
                 text += f'\nCONFIG_{name}={value}'
             with self.subTest(profile=profile):
                 sc.verify(profile, text)
+                if profile == 'ct11gki':
+                    with self.assertRaises(ValueError):
+                        sc.verify(profile, text.replace('gki-16372235.pem', 'other.pem'))
                 with self.assertRaises(ValueError):
                     sc.verify(profile, text.replace('8021Q=m', '8021Q=y'))
                 with self.assertRaises(ValueError):
