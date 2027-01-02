@@ -72,8 +72,10 @@ def unpack(archive, digest, profile, out):
             return data
         require(checked('profile.txt').decode().strip() == profile, 'profile mismatch')
         require(checked('release.txt').decode().strip() == f'6.12.69-android16-6-plk110-{profile}-4k', 'release')
-        require(checked('source.txt').decode().splitlines()[1] == '5fd39602326ec050bf53ae07528e1fe1ecefb531', 'source')
-        require('RUSTC_FORCE_RUSTC_VERSION=rustc-android' in checked('toolchain.txt').decode(), 'identity mode')
+        source = checked('source.txt').decode().splitlines()
+        require(source[1:3] == ['5fd39602326ec050bf53ae07528e1fe1ecefb531',
+                                'b34ba95b87be27e889c4e90818ed9b638347f226'], 'source commit/tree')
+        require('RUSTC_FORCE_RUSTC_VERSION=rustc-android' in checked('toolchain.txt').decode().splitlines(), 'identity mode')
         image = checked('Image')
         require(image[56:60] == b'ARM\x64' and (image[24] & 6) == 2, 'not ARM64 4K')
         require(checks['Image'] == IMAGES[profile], 'unexpected Image hash')
