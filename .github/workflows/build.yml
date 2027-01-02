@@ -11,7 +11,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ${{ inputs.profile == 'pidscheck' && 'plk110-kmi6-pids' || inputs.profile == 'integrate' && 'plk110-kmi6-integrate' || (inputs.profile == 'bridgecheck' || inputs.profile == 'bridgefix') && 'plk110-kmi6-bridgecheck' || (inputs.profile == 'rustp2' || inputs.profile == 'rustkleaf') && 'plk110-kmi6-rustp2' || inputs.profile == 'probe' && 'plk110-kmi6-probe' || inputs.profile == 'isolate' && 'plk110-kmi6-isolate' || 'plk110-kmi6' }}
+  group: ${{ (inputs.profile == 'services' || inputs.profile == 'ct11svc' || inputs.profile == 'ct11recent' || inputs.profile == 'ct11set') && 'plk110-kmi6-services' || inputs.profile == 'pidscheck' && 'plk110-kmi6-pids' || inputs.profile == 'integrate' && 'plk110-kmi6-integrate' || (inputs.profile == 'bridgecheck' || inputs.profile == 'bridgefix') && 'plk110-kmi6-bridgecheck' || (inputs.profile == 'rustp2' || inputs.profile == 'rustkleaf') && 'plk110-kmi6-rustp2' || inputs.profile == 'probe' && 'plk110-kmi6-probe' || inputs.profile == 'isolate' && 'plk110-kmi6-isolate' || 'plk110-kmi6' }}
   cancel-in-progress: false
 jobs:
   build:
@@ -27,7 +27,7 @@ jobs:
               || inputs.profile == 'probe' && fromJSON('["ct7ip","ct7l","ct7b"]')
               || inputs.profile == 'edge' && fromJSON('["ct11ipvs","ct11vlan","ct11edge"]')
               || inputs.profile == 'services' && fromJSON('["ct11set","ct11recent","ct11svc"]')
-              || inputs.profile == 'pidscheck' && fromJSON('["ct11r","ct11p","ct11bp"]')
+              || (inputs.profile == 'services' || inputs.profile == 'ct11svc' || inputs.profile == 'ct11recent' || inputs.profile == 'ct11set') && 'plk110-kmi6-services' || inputs.profile == 'pidscheck' && fromJSON('["ct11r","ct11p","ct11bp"]')
               || inputs.profile == 'integrate' && fromJSON('["ct10b","ct10i","ct10ip"]')
               || inputs.profile == 'bridgefix' && fromJSON('["ct9f","ct9e","ct9p","ct9bp"]')
               || inputs.profile == 'bridgecheck' && fromJSON('["ct8f","ct8fp","ct8bp"]')
@@ -46,6 +46,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: 预先验证配置、接口检查和来宾判定逻辑
+        run: python3 -B -m unittest discover -s tests -q
       - name: 安装依赖
         run: |
           sudo apt-get update -qq
@@ -109,7 +111,7 @@ jobs:
         run: |
           set -eo pipefail
           python3 tools/pids_guard.py binder-report dist/Image | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: 在隔离来宾对照 PIDS 层级限制、迁移和回收
+      - name: 在隔离来宾验证 PIDS、设备策略与容器网络
         if: ${{ !cancelled() && startsWith(matrix.profile, 'ct11') && (steps.pids_layout.outcome == 'success' || steps.pids_layout.outcome == 'failure') }}
         run: |
           set -eo pipefail

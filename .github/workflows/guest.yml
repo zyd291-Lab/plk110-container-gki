@@ -34,6 +34,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: 预先验证配置、接口检查和来宾判定逻辑
+        run: python3 -B -m unittest discover -s tests -q
       - name: 仅取锁定提交的已通过镜像并验证摘要
         env:
           GH_TOKEN: ${{ github.token }}
