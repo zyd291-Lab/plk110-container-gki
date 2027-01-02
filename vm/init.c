@@ -319,6 +319,20 @@ static int cpu_clamp(void)
     CHECK(!put("/cg/background/cpu.uclamp.max", "50.00\n"));
     CHECK(!put("/cg/frame/cgroup.procs", "0\n"));
     CHECK(!check_clamp(256, 1024));
+    if (!strcmp(PROFILE, "ct11frame")) {
+        const char *min_file = "/cg/frame/cpu.uclamp.min";
+        CHECK(!put(min_file, "frame 120 2000 2\n"));
+        CHECK(!check_clamp(244, 1024));
+        CHECK(!put(min_file, "frame 120 2000 1\n"));
+        CHECK(!check_clamp(508, 1024));
+        CHECK(!put("/cg/frame/cpu.uclamp.max", "50.00\n"));
+        CHECK(!put(min_file, "frame 120 5000 1\n"));
+        CHECK(!check_clamp(512, 512));
+        CHECK(!put(min_file, "frame 120 5000 3\n"));
+        CHECK(!check_clamp(0, 512));
+        CHECK(!put(min_file, "25.00\n"));
+        CHECK(!check_clamp(256, 512));
+    }
     CHECK(!put("/cg/background/cgroup.procs", "0\n"));
     CHECK(!check_clamp(0, 512));
     CHECK(!put("/cg/cgroup.procs", "0\n"));
@@ -677,7 +691,7 @@ int main(void)
     if (!strncmp(PROFILE, "ct11", 4)) {
         test("layered-root", layered_root);
         test("resource-limits", resource_limits);
-        if (!strcmp(PROFILE, "ct11fit"))
+        if (!strcmp(PROFILE, "ct11fit") || !strcmp(PROFILE, "ct11frame"))
             test("cpu-clamp", cpu_clamp);
         test("pids-limits", pids_limits);
         test("pids-race", pids_race);
@@ -696,7 +710,7 @@ int main(void)
         test("ipvs-services", ipvs_test);
     if (vlan_enabled())
         test("bridge-vlan", vlan_test);
-    if (!strcmp(PROFILE, "ct11svc") || !strcmp(PROFILE, "ct11tail") || !strcmp(PROFILE, "ct11priv") || !strcmp(PROFILE, "ct11fit"))
+    if (!strcmp(PROFILE, "ct11svc") || !strcmp(PROFILE, "ct11tail") || !strcmp(PROFILE, "ct11priv") || !strcmp(PROFILE, "ct11fit") || !strcmp(PROFILE, "ct11frame"))
         test("bridge-queue", queue_test);
     test("isolated-bridge", network);
     printf("PLK_DONE %s failures=%d\n", PROFILE, failures);

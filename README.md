@@ -338,3 +338,9 @@ python3 -B -m tools.module_graph work/full.tsv work/providers.tsv dist/vmlinux.s
 - [OnePlusOSS SM8850 模块入口](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8850/blob/4c03af1d6d462b9573a7a9f85b983c6bae49497a/vendor/oplus/kernel/cpu/sched_ext/main.c#L31-L51) 依赖设备树、BPF kfunc、HMBird II 和场景管理。[调度钩子](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8850/blob/4c03af1d6d462b9573a7a9f85b983c6bae49497a/vendor/oplus/kernel/cpu/sched_ext/hmbird_II/hmbird_II.c#L507-L516) 和 [调频器](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8850/blob/4c03af1d6d462b9573a7a9f85b983c6bae49497a/vendor/oplus/kernel/cpu/sched_ext/hmbird_II/hmbird_II_freqgov.c#L921-L940) 由厂商模块提供。`tools.fit.check_sched` 核对 common 侧的 10 项配置和 12 个导出名称。只保留接口，不重复注册调度器，不切换 governor，不覆盖温控或游戏服务策略。
 
 `tools.embedded` 的 CT11FIT 检查另含 14 个 SCX、CPUFreq、CPU idle 与调度结构。只核对按值嵌套的形状，不跟踪指针目标或验证回调行为。ARM64 来宾中的 cpu-clamp 测试通过迁移单个工作进程读取实际 uclamp 上下限，不能代替厂商游戏服务、帧率或功耗测量。手机的模块、BTF 和本地比较报告一律不上传。
+
+### CT11FRAME · 帧负载下限实验（不自动启用）
+
+`build.yml` 的 `ct11frame` 在 CT11FIT 上单独加入 0013，参考 [SM8850 get_frame_vutil](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8850/blob/4c03af1d6d462b9573a7a9f85b983c6bae49497a/vendor/oplus/kernel/cpu/sched/frame_boost/frame_info.c#L470-L529) 的默认余量曲线。仅 cgroup v2 的 cpu.uclamp.min 增加写入格式 `frame FPS ELAPSED_US BUFFERS`，FPS 为 30–165，帧内已用时间为 0–1000000 微秒，按整毫秒计算。缓冲数 0/1 使用较短时限，2 使用整帧时限，3 及以上请求下限 0。沿用原有权限、层级上限和读回格式，不改变 v1、普通百分比和 max 写入语义。
+
+仅用于隔离实验的专用渲染组。请求和常规 uclamp 设置一样保持到下一次写入，调用方必须在帧结束或退出时恢复原值；未挂接游戏进程或系统服务，不自动识别帧、不替换 HMBird II。来宾检查同一工作进程的有效下限、上限约束和普通写入恢复；不代表游戏帧率或功耗表现。

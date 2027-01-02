@@ -26,7 +26,7 @@ static inline bool vlan_enabled(void)
 
 static inline bool service_stack(void)
 {
-    return !strcmp(PROFILE, "ct11svc") || !strcmp(PROFILE, "ct11tail") || !strcmp(PROFILE, "ct11priv") || !strcmp(PROFILE, "ct11fit") || ipvs_enabled() || vlan_enabled();
+    return !strcmp(PROFILE, "ct11svc") || !strcmp(PROFILE, "ct11tail") || !strcmp(PROFILE, "ct11priv") || !strcmp(PROFILE, "ct11fit") || !strcmp(PROFILE, "ct11frame") || ipvs_enabled() || vlan_enabled();
 }
 int set_traffic(void);
 int routed_nat(void);

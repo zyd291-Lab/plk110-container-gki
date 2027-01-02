@@ -1,0 +1,37 @@
+# 一加 15 PLK110：CT11FRAME 源码与构建
+
+面向 SM8850、Android 16 GKI 6.12.69、KMI 6、ARM64 4 KiB。源码树为修改后的 **common**，不含闭源厂商驱动、固件、SukiSU、签名密钥、设备分区或刷写工具。未验证 ColorOS 启动，不能直接刷入。
+
+## 从 GitHub 免费标准运行器复现
+
+1. 在 `zyd291-Lab/plk110-container-gki` 的 Actions 中选 `build.yml`，分支 `ct11-regression`，`profile=ct11frame`。也可在该仓库已有权限的终端调用：
+
+```sh
+gh workflow run build.yml -R zyd291-Lab/plk110-container-gki --ref ct11-regression -f profile=ct11frame
+```
+
+2. 只使用公开仓标准 `ubuntu-24.04`，不要从手机编译。工作流依次运行单元测试、`scripts/prepare.sh`、`scripts/build.sh config`、`scripts/build.sh image`、`scripts/build.sh binder`、布局检查和 ARM64 QEMU。固定 common `5fd39602326ec050bf53ae07528e1fe1ecefb531`，Clang r536225、Rust 1.82.0.p2 和 Kleaf crate 标识。`scripts/profile.sh` 依次应用 0001、0003、0005–0009、0011–0013。`config/gki.fragment` 在前，`config/ct11frame.fragment` 在后。无需事先打补丁。
+3. 等 `build (ct11frame)` 整体成功。`PLK110-CT11FRAME-full-source` 内的 `PLK110-CT11FRAME.tar.gz` 已含完整已打补丁的 `common/`、仓库构建配方 `recipe/` 和 `manifest/`。`PLK110-CT11FRAME-source` 是单独的小型差异包。`plk110-ct11frame-...` 内的 Image 为实验产物；不能用失败任务上传的诊断产物。请在工作站下载大文件。运行器产物保留 14 天，过期可按同一提交重建。
+
+## 核验完整包（工作站）
+
+在解开 Actions 外层 ZIP 后、空目录中运行：
+
+```sh
+set -eu
+sha256sum -c SHA256SUMS
+tar -xzf PLK110-CT11FRAME.tar.gz
+cat manifest/source.txt
+git init -q common
+git -C common -c core.autocrlf=false add -f -- .
+test "$(git -C common write-tree)" = "$(sed -n 's/^patched=//p' manifest/source.txt)"
+(cd recipe && sha256sum -c ../manifest/inputs.txt)
+```
+
+`manifest/` 包含本轮合并配置、工具链、原树/结果树和配方提交号。`common/` 用于直接开发和源码检查，不要重复叠加补丁。复现云端编译时用 `recipe/` 对应提交中的工作流重新获取基线。Git 树一致不承诺不同时间、签名材料和构建环境的 Image 逐位一致。
+
+## OKI 范围与限制
+
+- 从一加公开 SM8850 `frame_info.c` 移植默认余量的帧虚拟负载曲线。仅在非根 cgroup v2 的 `cpu.uclamp.min` 收到 `frame FPS ELAPSED_US BUFFERS` 时计算；没有采样时不主动改策略。详见 README 最后一节。调用方须恢复原值，不在手机上运行来宾测试或修改系统分组。
+- 保留 SCX、BPF、频率调节和原厂钩子；检查 HMBird II 所依赖的配置与导出，未重写 WALT、完整游戏服务、厂商 BPF 或调频器。QEMU 验证的是调度约束与容器功能，不是帧率、功耗或热稳定性。
+- 不关闭 SELinux、CFI、模块签名和版本检查。原厂模块信任链、早期加载顺序、AVB、SukiSU 和 Chroot 共存、真实设备启动仍需独立确认。不要向公开工作流上传手机数据。

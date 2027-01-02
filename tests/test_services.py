@@ -9,7 +9,7 @@ SETS = set('IP_SET IP_SET_HASH_IP IP_SET_HASH_NET IP_SET_HASH_IPPORT IP_SET_HASH
 RECENT = {'NETFILTER_XT_MATCH_RECENT'}
 IPVS = set('IP_VS IP_VS_PROTO_TCP IP_VS_PROTO_UDP IP_VS_RR IP_VS_NFCT'.split())
 VLAN = {'BRIDGE_VLAN_FILTERING'}
-PROFILES = {'ct11bpx': set(), 'ct11recent': RECENT, 'ct11set': SETS, 'ct11svc': SETS | RECENT, 'ct11tail': SETS | RECENT, 'ct11priv': SETS | RECENT, 'ct11fit': SETS | RECENT,
+PROFILES = {'ct11bpx': set(), 'ct11recent': RECENT, 'ct11set': SETS, 'ct11svc': SETS | RECENT, 'ct11tail': SETS | RECENT, 'ct11priv': SETS | RECENT, 'ct11fit': SETS | RECENT, 'ct11frame': SETS | RECENT,
             'ct11ipvs': SETS | RECENT | IPVS, 'ct11vlan': SETS | RECENT | VLAN,
             'ct11edge': SETS | RECENT | IPVS | VLAN}
 
@@ -39,7 +39,7 @@ printf '%s\\n' "${fragments[@]}" "${patches[@]}"
                 gki, local, *patches = result.splitlines()
                 self.assertEqual(Path(gki), ROOT / 'config/gki.fragment')
                 self.assertEqual(Path(local), ROOT / 'config' / (name + '.fragment'))
-                self.assertEqual([int(Path(p).name[:4]) for p in patches], [1, 3, 5, 6, 7, 8, 9] + ([11, 12] if name == "ct11fit" else [10, 11] if name == "ct11priv" else [10] if name == "ct11tail" else []))
+                self.assertEqual([int(Path(p).name[:4]) for p in patches], [1, 3, 5, 6, 7, 8, 9] + ([11, 12, 13] if name == "ct11frame" else [11, 12] if name == "ct11fit" else [10, 11] if name == "ct11priv" else [10] if name == "ct11tail" else []))
 
     def test_no_cross_profile_modules(self):
         keys = ('CGROUPS CPUSETS CGROUP_SCHED CGROUP_CPUACCT BLK_CGROUP MEMCG CGROUP_FREEZER '

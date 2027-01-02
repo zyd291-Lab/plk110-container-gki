@@ -2,7 +2,8 @@
 import hashlib
 import json
 from pathlib import Path
-from tools.embedded import digest, summarize
+from tools.embedded import ROOTS, SCHED, digest, summarize
+from tools.merge_guard import digest as canonical_digest
 
 # OnePlusOSS SM8850 (4c03af1d6d46): cpu/sched_ext/hmbird_II/hmbird_II.c,
 # hmbird_II_freqgov.c, hmbird_kfunc.c. Check the common side, not the module.
@@ -34,4 +35,10 @@ if __name__ == '__main__':
     # CT11P shapes with the original CT10IP freezer.
     if len(shapes) != 51 or digest(shapes) != 'e6b3872df316819d03ce954ca50f0fb4b84a12fe871bf41a5da387c00580786b':
         raise ValueError('unexpected embedded layout')
+    if Path('dist/profile.txt').read_text().strip() == 'ct11frame':
+        # Public CT11FIT reference from guest 53279555772 (includes 14 sched types).
+        shapes = summarize(image, ROOTS + list(SCHED))
+        if len(shapes) != 65 or canonical_digest(shapes) != '0b772f19bdb6d30aaf81923eaca803bd0b869b6da0f54c12e2078460f5b6c651':
+            raise ValueError('frame profile differs from the CT11FIT reference')
+        print('CT11FIT by-value layouts: 65/65')
     Path('work/layouts.json').write_text(json.dumps(dict(image=hashlib.sha256(image).hexdigest(), shapes=shapes)))

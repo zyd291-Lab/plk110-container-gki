@@ -5,7 +5,7 @@ on:
       profile:
         description: 'ct0 基线 / split 初筛 / refine 二轮分解及 CT6 / isolate 三轮拆分 / combine CT7 合并 / probe 网络对照 / bindercheck 同源模块 / rustp2 工具链 / rustkleaf 稳定标识 / bridgecheck 桥过滤拆分 / bridgefix 分离扩展 / integrate 合并 / pidscheck PIDS 对照 / services 服务网络三组 / edge IPVS 与网桥 VLAN'
         type: choice
-        options: [ct0, ct1, ct2, ct3, ct4p, ct4u, ct5m, ct5s, split, ct2b, ct2v, ct3p, ct3d, ct6, ct6f, refine, ct2m, ct2i, ct2x, ct6fs, ct6nat, ct6xt, isolate, ct7, ct7s, ct7i, ct7si, ct7ip, ct7l, ct7b, combine, probe, bindercheck, rustp2, rustkleaf, ct8f, ct8fp, ct8bp, bridgecheck, ct9f, ct9e, ct9p, ct9bp, bridgefix, ct10b, ct10i, ct10ip, integrate, ct11r, ct11p, ct11bp, ct11bpx, pidscheck, ct11set, ct11recent, ct11svc, services, ct11ipvs, ct11vlan, ct11edge, ct11tail, ct11priv, ct11fit, edge]
+        options: [ct0, ct1, ct2, ct3, ct4p, ct4u, ct5m, ct5s, split, ct2b, ct2v, ct3p, ct3d, ct6, ct6f, refine, ct2m, ct2i, ct2x, ct6fs, ct6nat, ct6xt, isolate, ct7, ct7s, ct7i, ct7si, ct7ip, ct7l, ct7b, combine, probe, bindercheck, rustp2, rustkleaf, ct8f, ct8fp, ct8bp, bridgecheck, ct9f, ct9e, ct9p, ct9bp, bridgefix, ct10b, ct10i, ct10ip, integrate, ct11r, ct11p, ct11bp, ct11bpx, pidscheck, ct11set, ct11recent, ct11svc, services, ct11ipvs, ct11vlan, ct11edge, ct11tail, ct11priv, ct11fit, ct11frame, edge]
         default: ct0
         required: true
 permissions:
@@ -119,16 +119,25 @@ jobs:
           cp dist/Image "$RUNNER_TEMP/Image"
           bash vm/run.sh | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Verify 51 embedded layouts and package source delta
-        if: matrix.profile == 'ct11fit'
+        if: matrix.profile == 'ct11fit' || matrix.profile == 'ct11frame'
         run: |
           python3 -B -m tools.fit
-          KIT=ct11fit bash scripts/export-source.sh
+          KIT="$PROFILE" bash scripts/export-source.sh
           cp work/layouts.json source-kit/
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: matrix.profile == 'ct11fit'
+        if: matrix.profile == 'ct11fit' || matrix.profile == 'ct11frame'
         with:
-          name: PLK110-CT11FIT-source
+          name: PLK110-${{ matrix.profile == 'ct11frame' && 'CT11FRAME' || 'CT11FIT' }}-source
           path: source-kit/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload complete PLK110 common source, recipe and manifest
+        if: matrix.profile == 'ct11frame'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: PLK110-CT11FRAME-full-source
+          path: full-source/
+          compression-level: 0
           if-no-files-found: error
           retention-days: 14
       - name: 保存诊断信息

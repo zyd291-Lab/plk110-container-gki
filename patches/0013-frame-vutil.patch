@@ -1,0 +1,67 @@
+diff --git a/kernel/sched/core.c b/kernel/sched/core.c
+--- a/kernel/sched/core.c
++++ b/kernel/sched/core.c
+@@ -10393,6 +10393,49 @@
+ 	return req;
+ }
+ 
++/*
++ * PLK110: adapt Oplus get_frame_vutil(), default margin, for a dedicated
++ * render cgroup. OnePlusOSS SM8850 modules 4c03af1d6d46,
++ * vendor/oplus/kernel/cpu/sched/frame_boost/frame_info.c
++ * Copyright (C) 2020 Oplus. All rights reserved. GPL-2.0-only.
++ *
++ * The caller supplies an in-flight frame sample, not an arbitrary PID.
++ * Reuse the normal cpu.uclamp.min permission, hierarchy and locking path.
++ * No callbacks, timers, or changes to task_struct / task_group.
++ */
++static struct uclamp_request plk_frame_request(char *buf)
++{
++	struct uclamp_request req = { .ret = -EINVAL };
++	unsigned int fps, elapsed_us, buffers, deadline, ms;
++	char *rate = strsep(&buf, " ");
++	char *elapsed = strsep(&buf, " ");
++
++	if (!buf || kstrtouint(rate, 10, &fps) ||
++	    kstrtouint(elapsed, 10, &elapsed_us) ||
++	    kstrtouint(buf, 10, &buffers))
++		return req;
++	if (fps < 30 || fps > 165 || elapsed_us > USEC_PER_SEC) {
++		req.ret = -ERANGE;
++		return req;
++	}
++
++	req.ret = 0;
++	/* A full queue needs no extra floor. A shallow one has less slack. */
++	if (buffers >= 3)
++		return req;
++	deadline = MSEC_PER_SEC / fps;
++	if (buffers <= 1)
++		deadline -= deadline >> 1;
++	ms = elapsed_us / USEC_PER_MSEC;
++	if (ms > deadline)
++		req.util = SCHED_CAPACITY_SCALE;
++	else if (ms + SCHED_CAPACITY_SCALE / deadline > deadline)
++		req.util = ms * (ms + SCHED_CAPACITY_SCALE / deadline - deadline);
++	req.percent = DIV_ROUND_CLOSEST_ULL(req.util * UCLAMP_PERCENT_SCALE,
++					   SCHED_CAPACITY_SCALE);
++	return req;
++}
++
+ static ssize_t cpu_uclamp_write(struct kernfs_open_file *of, char *buf,
+ 				size_t nbytes, loff_t off,
+ 				enum uclamp_id clamp_id)
+@@ -10400,8 +10443,12 @@
+ 	struct uclamp_request req;
+ 	struct task_group *tg;
+ 
+-	req = capacity_from_percent(buf);
++	if (clamp_id == UCLAMP_MIN && cgroup_subsys_on_dfl(cpu_cgrp_subsys) &&
++	    !strncmp(buf, "frame ", 6))
++		req = plk_frame_request(strim(buf + 6));
++	else
++		req = capacity_from_percent(buf);
+ 	if (req.ret)
+ 		return req.ret;
+ 
+ 	static_branch_enable(&sched_uclamp_used);
