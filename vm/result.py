@@ -32,6 +32,11 @@ def validate(profile, text, status):
         clamps += [f'PLK_CLAMP min={low} max={high}' for low, high in (
             (100, 1024), (122, 1024), (337, 1024), (337, 1024), (512, 512),
             (0, 512), (256, 512), (508, 512), (256, 512), (0, 1024))]
+        clamps[-1:-1] = ['PLK_CLAMP min=337 max=512', 'PLK_CLAMP min=256 max=512'] * 8 + [
+            'PLK_CLAMP min=508 max=512', 'PLK_CLAMP min=256 max=512']
+    handoff = ['PLK_COLOROS simulated=8 restored=8 heartbeat_timeout=1'] if profile == 'ct11gki' else []
+    if [s for s in markers if s.startswith('PLK_COLOROS')] != handoff:
+        raise ValueError('invalid ColorOS handoff evidence')
     scene = ['PLK_SCENE entries=5 restored=5 pid=1 background=1 native=1 stale=1 buffered=1'] if profile in ('ct11frame', 'ct11gki') else []
     if [s for s in markers if s.startswith('PLK_SCENE')] != scene:
         raise ValueError('invalid frame scene handoff')
@@ -104,7 +109,7 @@ def validate(profile, text, status):
     if [s for s in markers if s.startswith(('PLK_NET', 'PLK_RULE', 'PLK_RECENT', 'PLK_MTU'))] != network:
         raise ValueError('bridge control/counters failed')
     if len(markers) != (3 + len(expected) + len(network) + len(sets) + len(masq)
-                        + len(scene) + len(clamps) + len(queued) + len(roots) + len(limits) + len(ipvs) + len(tunnels) + len(links) + 3 * int(profile.startswith('ct11'))):
+                        + len(handoff) + len(scene) + len(clamps) + len(queued) + len(roots) + len(limits) + len(ipvs) + len(tunnels) + len(links) + 3 * int(profile.startswith('ct11'))):
         raise ValueError('unexpected or duplicate guest marker')
     if markers[-1] != f'PLK_DONE {profile} failures=0':
         raise ValueError('guest did not finish cleanly')

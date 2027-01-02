@@ -19,5 +19,7 @@ if __name__ == '__main__':
         require(0 < module.size < 512 * 1024, 'module size')
         data = archive.extractfile(module).read()
     require(data.endswith(b'~Module signature appended~\n'), 'missing module signature')
+    require(hashlib.sha256(data).hexdigest() == '3c581d00c56b881e67a2fd831b2382ac8ea869eb5bb819dee8d211dc0dad264c',
+            'unexpected Google module')
     print('Google GKI libarc4.ko SHA256', hashlib.sha256(data).hexdigest())
     Path(sys.argv[1]).write_bytes(data)

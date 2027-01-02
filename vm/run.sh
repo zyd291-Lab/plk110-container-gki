@@ -8,6 +8,7 @@ mkdir -p "$root"/{dev,sys,proc}
 extra=''
 if [[ $PROFILE == ct11gki ]]; then
   extra=module.sig_enforce=1
+  python3 -B -m vm.coloros > "$root/coloros.replay"
   python3 -B -m tools.gki_sample "$root/libarc4.ko"
 fi
 aarch64-linux-gnu-gcc -std=gnu11 -static -O2 -Wall -Wextra -Werror \
@@ -21,3 +22,6 @@ timeout --kill-after=8 210 qemu-system-aarch64 -machine virt,gic-version=3 -cpu 
   -append "console=ttyAMA0,115200 earlycon=pl011,0x9000000 rdinit=/init panic=3 $extra" \
   </dev/null >"$RUNNER_TEMP/guest.log" 2>&1 || status=$?
 python3 vm/result.py "$PROFILE" "$RUNNER_TEMP/guest.log" "$status"
+if [[ $PROFILE == ct11gki ]]; then
+  python3 -B -m tools.kernel_identity "$RUNNER_TEMP/guest.log" "$RUNNER_TEMP/Image"
+fi

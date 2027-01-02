@@ -372,6 +372,33 @@ static int cpu_clamp(void)
 }
 
 /* ColorOS mounts cpu on v1, independently of the memory hierarchy. */
+static int replay_coloros(void)
+{
+    char original[32], line[80];
+    FILE *f = fopen("/cg/frame/cpu.uclamp.min", "r");
+    CHECK(f && fgets(original, sizeof(original), f));
+    CHECK(!fclose(f) && !strcmp(original, "25.00\n"));
+    f = fopen("/coloros.replay", "r");
+    CHECK(f);
+    for (int i = 0; i < 8; i++) {
+        CHECK(fgets(line, sizeof(line), f) && !strcmp(line, "frame 165 2000 2 2000\n"));
+        CHECK(!scene_write(line) && !check_clamp(337, 512));
+        CHECK(fgets(line, sizeof(line), f) && !strcmp(line, "restore\n"));
+        CHECK(!scene_write(original) && !check_clamp(256, 512));
+    }
+    CHECK(fgetc(f) == EOF && feof(f) && !fclose(f));
+    /* Missing heartbeat: exercise a real wait with no producer signal. */
+    int link[2];
+    CHECK(!pipe(link));
+    struct pollfd p = { .fd = link[0], .events = POLLIN };
+    CHECK(!scene_write("frame 120 2000 1\n") && !check_clamp(508, 512));
+    int timeout = poll(&p, 1, 9);
+    CHECK(!scene_write(original) && !check_clamp(256, 512));
+    CHECK(timeout == 0 && !close(link[0]) && !close(link[1]));
+    puts("PLK_COLOROS simulated=8 restored=8 heartbeat_timeout=1");
+    return 0;
+}
+
 static int android_frame(void)
 {
     const char *file = "/cg/frame/cpu.uclamp.min";
@@ -399,6 +426,7 @@ static int android_frame(void)
     CHECK(s.applied && !check_clamp(508, 512));
     CHECK(!frame_scene_step(&s, 42, true, true, 120, 2000, 1, scene_write));
     CHECK(!s.applied && !check_clamp(256, 512));
+    CHECK(!replay_coloros());
     CHECK(!put("/cg/cgroup.procs", "0\n") && !check_clamp(0, 1024));
     CHECK(!rmdir("/cg/frame") && !umount("/cg"));
     return 0;
@@ -713,6 +741,15 @@ static int device_policy(void)
 /* Initramfs contains only the upstream signed module, not a rebuilt copy. */
 static int gki_libarc4(void)
 {
+    unsigned char notes[512];
+    int note_fd = open("/sys/kernel/notes", O_RDONLY | O_CLOEXEC);
+    CHECK(note_fd >= 0);
+    ssize_t count = read(note_fd, notes, sizeof(notes));
+    CHECK(count > 0 && count < (ssize_t)sizeof(notes) && !close(note_fd));
+    char text[2*sizeof(notes)+1];
+    for (ssize_t i = 0; i < count; i++)
+        snprintf(text + 2*i, 3, "%02x", (unsigned)notes[i]);
+    printf("R27_NOTES %s\n", text);
     char enabled;
     int fd = open("/sys/module/module/parameters/sig_enforce", O_RDONLY | O_CLOEXEC);
     CHECK(fd >= 0 && read(fd, &enabled, 1) == 1 && enabled == 'Y');

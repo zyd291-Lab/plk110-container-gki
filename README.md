@@ -354,3 +354,9 @@ Android 可把 CPU 控制器挂在 v1 `/dev/cpuctl`，同时在 v2 使用 memory
 - 前三项沿用 CT11FRAME。可选第四项是自帧起点以来单个渲染线程实际消耗的 CPU 微秒数，不能超过帧内已用时间。参考 [SM8850 get_frame_putil()](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8850/blob/4c03af1d6d462b9573a7a9f85b983c6bae49497a/vendor/oplus/kernel/cpu/sched/frame_boost/frame_info.c#L537-L554) 的 FRAME_ZONE 分支，以纳秒计算 `floor(runtime_ns * 1024 / floor(1e9 / FPS))`。本移植取虚拟和实际负载的较大值，饱和到 1024，仍服从组上限。缓冲数 ≥ 3 时请求 0。没有真实 CPU 样本时省略第四项，不用墙钟时间冒充 CPU 时间。
 - `vm/init.c` 的 `android-frame-v1` 在无盘来宾单独挂载 v1 CPU，检查 60/120/165 FPS 输入、错误拒绝、上限、缓冲和原生调度接管恢复。v2 保留原有迁移、场景恢复与容器回归。FPS 是测试输入，不是实测结果。
 - `tools/frame_scene.h` 是调用侧示例，不是 ColorOS 服务。请求持续到下次写入，调用者必须在帧结束、退出、样本超时或原生接管时恢复；没有自动检测或崩溃回收。没有替换原生 HMBird II、改动频率表或关闭温控。
+
+### R28 · ColorOS 只读观测和 R27 镜像联动回放
+
+`python3 -B -m tools.coloros_scene --samples 50` 在 Android 本机只读采样约 5 秒，输出分类计数，不上传，不记录 PID、进程名、原始时间戳或帧组内容。读取 game_pid、进程启动时间、v1 cpu 组、帧组、两簇 governor、SCX、HMBird II、CFBT 和 [frame_sync](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8850/blob/4c03af1d6d462b9573a7a9f85b983c6bae49497a/vendor/oplus/kernel/cpu/game_opt/frame_sync.c)。CFBT 开关开启即保守让路，不等同于已证实它在调度游戏。`event_changes` 只表示稀疏采样间看到的变化，不能当 FPS。即使 `candidate` 也不会写手机调度参数。
+
+`guest.yml` 的 `ct11gki` 固定到 R27 成功提交、归档和镜像摘要。用同一 Python 解析器处理合成节点及独立渲染器样本，`vm/coloros.py` 生成意图序列，仅由无盘 QEMU 的 PID 1 来宾测试写专用组。检查 8 条退出路径、一次 poll 超时恢复和真实有效 uclamp。手机端没有渲染器时钟输入、写回服务、超时守护或自动接管。`tools.kernel_identity` 对照来宾 Linux notes 与已校验 Image，提取 GNU build ID，供后续区分相同 release 的构建；不是安全启动证明。

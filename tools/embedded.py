@@ -134,7 +134,7 @@ def main():
     args = parser.parse_args()
     data = args.path.read_bytes()
     sha = IMAGES[args.profile]
-    roots = ROOTS + list(SCHED) if args.profile in ('ct11fit', 'ct11frame') else ROOTS
+    roots = ROOTS + list(SCHED) if args.profile in ('ct11fit', 'ct11frame', 'ct11gki') else ROOTS
     if args.compare:
         doc = json.loads(args.compare.read_text())
         if doc['image'] != sha or set(doc['shapes']) - set(roots):
@@ -143,7 +143,7 @@ def main():
     if hashlib.sha256(data).hexdigest() != sha:
         raise ValueError('only verified public images can be exported')
     shapes = summarize(data, roots)
-    if args.profile in ('ct11fit', 'ct11frame') and set(roots) != shapes.keys():
+    if args.profile in ('ct11fit', 'ct11frame', 'ct11gki') and set(roots) != shapes.keys():
         raise ValueError('missing SCX or platform layouts: ' + str(set(roots) - shapes.keys()))
     if not set(WATCH) <= shapes.keys():
         raise ValueError('missing core layouts')
