@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       suite:
-        description: 'all 并行对照 / 选单项复核'
+        description: 'all 全部 / regression 桥与 PIDS 对照 / 选单项复核'
         type: choice
-        options: [all, ct7i, ct10b, ct10i, ct10ip]
+        options: [all, regression, ct7i, ct10b, ct10i, ct10ip, ct11r, ct11p, ct11bp]
         default: all
         required: true
 permissions:
@@ -22,7 +22,10 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        profile: ${{ inputs.suite == 'all' && fromJSON('["ct7i","ct10b","ct10i","ct10ip"]') || fromJSON(format('["{0}"]', inputs.suite)) }}
+        profile: >-
+          ${{ inputs.suite == 'all' && fromJSON('["ct7i","ct10b","ct10i","ct10ip","ct11r","ct11p","ct11bp"]')
+              || inputs.suite == 'regression' && fromJSON('["ct11bp","ct11p","ct10i","ct10ip"]')
+              || fromJSON(format('["{0}"]', inputs.suite)) }}
     env:
       PROFILE: ${{ matrix.profile }}
     steps:

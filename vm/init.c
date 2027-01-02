@@ -215,6 +215,87 @@ static int pids_limits(void)
     return 0;
 }
 
+// Two workers share a parent with one spare slot. Keep the winner's child
+// alive until both fork results and all three levels of accounting are read.
+static int contender(int start, int result, int release, int index)
+{
+    char token;
+    CHECK(read(start, &token, 1) == 1);
+    pid_t child = fork();
+    if (!child)
+        _exit(read(release, &token, 1) == 1 ? 0 : 1);
+    CHECK(child > 0 || errno == EAGAIN);
+    char outcome = child > 0 ? 'A' + index : 'L';
+    CHECK(write(result, &outcome, 1) == 1);
+    if (child > 0)
+        CHECK(child_ok(child));
+    else
+        CHECK(read(release, &token, 1) == 1);
+    return 0;
+}
+
+static int move_task(const char *path, pid_t pid)
+{
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%d\n", pid);
+    return put(path, buf);
+}
+
+static int pids_race(void)
+{
+    CHECK(!unshare(CLONE_NEWNS));
+    CHECK(!mount("none", "/cg", "cgroup2", 0, NULL));
+    CHECK(!put("/cg/cgroup.subtree_control", "+pids\n"));
+    for (int i = 0; i < 8; i++) {
+        CHECK(!mkdir("/cg/race", 0700));
+        CHECK(!put("/cg/race/cgroup.subtree_control", "+pids\n"));
+        CHECK(!mkdir("/cg/race/a", 0700) && !mkdir("/cg/race/b", 0700));
+        CHECK(!put("/cg/race/pids.max", "3\n"));
+        CHECK(!put("/cg/race/a/pids.max", "1\n"));
+        int start[2], result[2], release[2];
+        CHECK(!pipe(start) && !pipe(result) && !pipe(release));
+        pid_t workers[2];
+        for (int j = 0; j < 2; j++) {
+            workers[j] = fork();
+            if (!workers[j]) {
+                close(start[1]); close(result[0]); close(release[1]);
+                _exit(contender(start[0], result[1], release[0], j));
+            }
+            CHECK(workers[j] > 0);
+            // Migration is allowed to exceed a limit, fork is not.
+            CHECK(!move_task("/cg/race/a/cgroup.procs", workers[j]));
+        }
+        close(start[0]); close(result[1]); close(release[0]);
+        CHECK(!read_count("/cg/race/a/pids.current", 2));
+        CHECK(!move_task("/cg/race/b/cgroup.procs", workers[1]));
+        CHECK(!read_count("/cg/race/a/pids.current", 1));
+        CHECK(!read_count("/cg/race/b/pids.current", 1));
+        CHECK(!read_count("/cg/race/pids.current", 2));
+        CHECK(!put("/cg/race/a/pids.max", "max\n"));
+        CHECK(write(start[1], "xx", 2) == 2);
+        close(start[1]);
+        char x, y;
+        CHECK(read(result[0], &x, 1) == 1 && read(result[0], &y, 1) == 1);
+        char winner = x == 'L' ? y : x;
+        CHECK((x == 'L' || y == 'L') && (winner == 'A' || winner == 'B'));
+        CHECK(!read_count("/cg/race/a/pids.current", winner == 'A' ? 2 : 1));
+        CHECK(!read_count("/cg/race/b/pids.current", winner == 'B' ? 2 : 1));
+        close(result[0]);
+        CHECK(!read_count("/cg/race/pids.current", 3));
+        CHECK(write(release[1], "xx", 2) == 2);
+        close(release[1]);
+        CHECK(child_ok(workers[0]) && child_ok(workers[1]));
+        CHECK(!read_count("/cg/race/a/pids.current", 0));
+        CHECK(!read_count("/cg/race/b/pids.current", 0));
+        CHECK(!read_count("/cg/race/pids.current", 0));
+        CHECK(!rmdir("/cg/race/a") && !rmdir("/cg/race/b") && !rmdir("/cg/race"));
+    }
+    CHECK(!put("/cg/cgroup.subtree_control", "-pids\n"));
+    CHECK(!umount("/cg"));
+    puts("PLK_RACE rounds=8 denied=8 permitted=8 migrations=24 drained=8");
+    return 0;
+}
+
 static int network(void)
 {
     return bridge_test(bridge, physdev);
@@ -252,8 +333,10 @@ int main(void)
         test("tmpfs-overlay-xattr", storage);
     }
     test("cgroup2", cgroups);
-    if (!strncmp(PROFILE, "ct11", 4))
+    if (!strncmp(PROFILE, "ct11", 4)) {
         test("pids-limits", pids_limits);
+        test("pids-race", pids_race);
+    }
     test("isolated-bridge", network);
     printf("PLK_DONE %s failures=%d\n", PROFILE, failures);
     sync();

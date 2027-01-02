@@ -3,7 +3,7 @@ import io
 import unittest
 
 from vm.result import validate
-from vm.source import verify, MERGE, REPO
+from vm.source import verify, MERGE, PIDS, REPO
 
 
 def trace(profile):
@@ -12,9 +12,16 @@ def trace(profile):
         lines.extend('PLK_TEST ' + key + ' PASS' for key in
                      ('userns-map', 'pidns-proc', 'posix-ipc', 'binderfs-lifecycle', 'tmpfs-overlay-xattr'))
     lines.append('PLK_TEST cgroup2 PASS')
-    delta = 0 if profile == 'ct7i' else 32
+    if profile.startswith('ct11'):
+        lines.extend(['PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16', 'PLK_TEST pids-limits PASS',
+                      'PLK_RACE rounds=8 denied=8 permitted=8 migrations=24 drained=8', 'PLK_TEST pids-race PASS'])
+    delta = 0 if profile in ('ct7i', 'ct11p', 'ct11r') else 32
     phys = int(profile == 'ct10ip')
-    lines.extend(f'PLK_NET cycle={n} udp=32 forwarded={delta} physdev_registered={phys}' for n in range(4))
+    rule = 'drops=1 accepted=1 delivered=1' if delta else 'drops=0 accepted=0 delivered=2'
+    match = 'physdev' if phys else 'ipv4'
+    for n, src in enumerate([1, 2, 1, 2]):
+        lines.append(f'PLK_NET cycle={n} udp=32 forwarded={delta} physdev_registered={phys}')
+        lines.append(f'PLK_RULE cycle={n} src={src} match={match} {rule}')
     lines.extend(['PLK_TEST isolated-bridge PASS', f'PLK_DONE {profile} failures=0'])
     return '\n'.join(lines)
 
@@ -22,7 +29,7 @@ def trace(profile):
 class GuestChecks(unittest.TestCase):
     def test_markers(self):
         with redirect_stdout(io.StringIO()):
-            for p in ['ct7i', 'ct10b', 'ct10i', 'ct10ip']:
+            for p in ['ct7i', 'ct10b', 'ct10i', 'ct10ip', 'ct11r', 'ct11p', 'ct11bp']:
                 validate(p, trace(p), 0)
 
     def test_fail_closed(self):
@@ -36,10 +43,21 @@ class GuestChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate('ct10ip', text, 124)
 
+    def test_regression_rejects_false_pass(self):
+        with redirect_stdout(io.StringIO()):
+            for p, key in [('ct11p', 'delivered=2'), ('ct11bp', 'accepted=1'), ('ct11bp', 'drained=8'),
+                           ('ct11bp', 'PLK_RACE'), ('ct10ip', 'match=physdev'), ('ct10ip', 'src=2'),
+                           ('ct11bp', 'drops=1'), ('ct11bp', 'forwarded=32')]:
+                with self.subTest(profile=p, key=key), self.assertRaises(ValueError):
+                    validate(p, trace(p).replace(key, key+'0', 1), 0)
+
     def test_source_scope(self):
         good = dict(id=MERGE[0], head_sha=MERGE[1], run_attempt=1, event='workflow_dispatch',
                     head_branch='main', path='.github/workflows/build.yml', repository={'full_name': REPO})
         verify(good, 'ct10b')
+        verify(good | dict(id=PIDS[0], head_sha=PIDS[1]), 'ct11bp')
+        with self.assertRaises(ValueError):
+            verify(good, 'ct11bp')
         for bad in [dict(run_attempt=2), dict(head_sha='old'), dict(event='pull_request'),
                     dict(repository={'full_name': 'other'}), dict(head_branch='topic')]:
             with self.assertRaises(ValueError):

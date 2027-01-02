@@ -9,6 +9,8 @@
 #include <linux/netfilter_ipv4/ip_tables.h>
 #include <linux/rtnetlink.h>
 #include <linux/veth.h>
+#include <linux/netfilter/xt_physdev.h>
+#include <poll.h>
 #include <sched.h>
 #include <stdlib.h>
 #include <sys/ioctl.h>
@@ -133,12 +135,12 @@ static int endpoint(const char *port, const char *peer, int host, int hub, int *
     return 0;
 }
 
-static int forward_count(int fd, unsigned long long *count)
+static int forward_count(int fd, unsigned long long *count, bool first)
 {
     struct ipt_getinfo info = {.name = "filter"};
     socklen_t len = sizeof(info);
     CHECK(!getsockopt(fd, IPPROTO_IP, IPT_SO_GET_INFO, &info, &len));
-    unsigned off = info.underflow[NF_INET_FORWARD];
+    unsigned off = first ? info.hook_entry[NF_INET_FORWARD] : info.underflow[NF_INET_FORWARD];
     CHECK((info.valid_hooks & (1u << NF_INET_FORWARD)) && info.size <= 65536);
     CHECK(off <= info.size && sizeof(struct ipt_entry) <= info.size - off);
     len = sizeof(struct ipt_get_entries) + info.size;
@@ -150,6 +152,95 @@ static int forward_count(int fd, unsigned long long *count)
     const struct ipt_entry *entry = (const void *)((char *)entries->entrytable + off);
     *count = entry->counters.pcnt;
     free(entries);
+    return 0;
+}
+
+// Insert one UDP DROP rule into the fresh guest namespace. For PHYSDEV
+// match just the bridge ports, so IP address matching cannot mask a miss.
+static int install_drop(int fd, bool physdev, int src)
+{
+    struct ipt_getinfo info = {.name = "filter"};
+    socklen_t len = sizeof(info);
+    CHECK(!getsockopt(fd, IPPROTO_IP, IPT_SO_GET_INFO, &info, &len));
+    unsigned off = info.hook_entry[NF_INET_FORWARD];
+    CHECK(info.num_entries == 4 && info.size <= 65536 && off < info.size);
+    CHECK(off == info.underflow[NF_INET_FORWARD]);
+    len = sizeof(struct ipt_get_entries) + info.size;
+    struct ipt_get_entries *old = calloc(1, len);
+    CHECK(old);
+    strcpy(old->name, "filter");
+    old->size = info.size;
+    CHECK(!getsockopt(fd, IPPROTO_IP, IPT_SO_GET_ENTRIES, old, &len));
+
+    unsigned match = physdev ? XT_ALIGN(sizeof(struct xt_entry_match) +
+                                       sizeof(struct xt_physdev_info)) : 0;
+    unsigned extra = sizeof(struct ipt_entry) + match + XT_ALIGN(sizeof(struct xt_standard_target));
+    struct ipt_replace *table = calloc(1, sizeof(*table) + info.size + extra);
+    struct xt_counters counters[4] = {0};
+    CHECK(table);
+    strcpy(table->name, "filter");
+    table->valid_hooks = info.valid_hooks;
+    table->num_entries = info.num_entries + 1;
+    table->size = info.size + extra;
+    table->num_counters = info.num_entries;
+    table->counters = counters;
+    for (int i = 0; i < NF_INET_NUMHOOKS; i++) {
+        table->hook_entry[i] = info.hook_entry[i] + (info.hook_entry[i] > off ? extra : 0);
+        table->underflow[i] = info.underflow[i] + (info.underflow[i] >= off ? extra : 0);
+    }
+    char *base = (char *)table->entries;
+    memcpy(base, old->entrytable, off);
+    memcpy(base + off + extra, (char *)old->entrytable + off, info.size - off);
+    free(old);
+    struct ipt_entry *rule = (void *)(base + off);
+    rule->ip.proto = IPPROTO_UDP;
+    rule->target_offset = sizeof(*rule) + match;
+    rule->next_offset = extra;
+    if (physdev) {
+        struct xt_entry_match *m = (void *)rule->elems;
+        m->u.user.match_size = match;
+        strcpy(m->u.user.name, "physdev");
+        struct xt_physdev_info *p = (void *)m->data;
+        p->bitmask = XT_PHYSDEV_OP_IN | XT_PHYSDEV_OP_OUT | XT_PHYSDEV_OP_BRIDGED;
+        strcpy(p->physindev, src == 1 ? "port1" : "port2");
+        strcpy(p->physoutdev, src == 1 ? "port2" : "port1");
+        memset(p->in_mask, 0xff, strlen(p->physindev) + 1);
+        memset(p->out_mask, 0xff, strlen(p->physoutdev) + 1);
+    } else {
+        rule->ip.src = address(src).sin_addr;
+        rule->ip.dst = address(3 - src).sin_addr;
+        rule->ip.smsk.s_addr = rule->ip.dmsk.s_addr = htonl(0xffffffffu);
+    }
+    struct xt_standard_target *t = (void *)((char *)rule + rule->target_offset);
+    t->target.u.user.target_size = XT_ALIGN(sizeof(*t));
+    t->verdict = -NF_DROP - 1;
+    CHECK(!setsockopt(fd, IPPROTO_IP, IPT_SO_SET_REPLACE, table, sizeof(*table) + table->size));
+    free(table);
+    return 0;
+}
+
+static int direction_test(int fd, int left, int right, bool filtering, bool physdev, int round)
+{
+    int src = 1 + round % 2;
+    CHECK(!install_drop(fd, physdev, src));
+    for (int i = 0; i < 2; i++) {
+        int from = i ? 3 - src : src;
+        int sender = from == 1 ? left : right, receiver = from == 1 ? right : left;
+        struct sockaddr_in dst = address(3 - from);
+        int msg = 5000 + 2 * round + i, reply = -1;
+        CHECK(sendto(sender, &msg, sizeof(msg), 0, (void *)&dst, sizeof(dst)) == sizeof(msg));
+        if (!i && filtering) {
+            struct pollfd pfd = {.fd = receiver, .events = POLLIN};
+            CHECK(poll(&pfd, 1, 200) == 0);
+        } else {
+            CHECK(recv(receiver, &reply, sizeof(reply), 0) == sizeof(reply) && reply == msg);
+        }
+    }
+    unsigned long long hits, accepted;
+    CHECK(!forward_count(fd, &hits, true) && !forward_count(fd, &accepted, false));
+    CHECK(hits == filtering && accepted == filtering);
+    printf("PLK_RULE cycle=%d src=%d match=%s drops=%llu accepted=%llu delivered=%d\n",
+           round, src, physdev ? "physdev" : "ipv4", hits, accepted, filtering ? 1 : 2);
     return 0;
 }
 
@@ -180,7 +271,7 @@ static int cycle(bool filtering, bool physdev, int round)
     int fd = socket(AF_INET, SOCK_RAW, IPPROTO_RAW);
     CHECK(fd >= 0);
     unsigned long long before, after;
-    CHECK(!forward_count(fd, &before));
+    CHECK(!forward_count(fd, &before, false));
     usleep(250000);
     for (int i = 0; i < 32; i++) {
         struct sockaddr_in dst = address(i%2 ? 1 : 2);
@@ -189,10 +280,11 @@ static int cycle(bool filtering, bool physdev, int round)
         CHECK(sendto(sender, &msg, sizeof(msg), 0, (void *)&dst, sizeof(dst)) == sizeof(msg));
         CHECK(recv(receiver, &reply, sizeof(reply), 0) == sizeof(reply) && reply == msg);
     }
-    CHECK(!forward_count(fd, &after));
+    CHECK(!forward_count(fd, &after, false));
     printf("PLK_NET cycle=%d udp=32 forwarded=%llu physdev_registered=%d\n",
            round, after-before, found);
     CHECK(filtering ? after >= before + 32 : after == before);
+    CHECK(!direction_test(fd, left, right, filtering, physdev, round));
     close(left); close(right); close(fd); close(hub);
     return 0;
 }

@@ -10,7 +10,9 @@ import zipfile
 REPO = 'zyd291-Lab/plk110-container-gki'
 CTRL = (53144938433, 'fe0cabd1eecd47da00c948655d330835379559e9')
 MERGE = (53148006414, '58738a23ac3e2b72d0a2a824dfed505565c2ed0c')
-BUILDS = {'ct7i': CTRL, 'ct10b': MERGE, 'ct10i': MERGE, 'ct10ip': MERGE}
+PIDS = (53150566206, '3a35cc87af396be04d25476a7d298a313cff38d4')
+BUILDS = {'ct7i': CTRL, 'ct10b': MERGE, 'ct10i': MERGE, 'ct10ip': MERGE,
+          'ct11r': PIDS, 'ct11p': PIDS, 'ct11bp': PIDS}
 
 
 def require(ok, message):
