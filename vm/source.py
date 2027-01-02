@@ -11,7 +11,8 @@ REPO = 'zyd291-Lab/plk110-container-gki'
 CTRL = (53144938433, 'fe0cabd1eecd47da00c948655d330835379559e9')
 MERGE = (53148006414, '58738a23ac3e2b72d0a2a824dfed505565c2ed0c')
 PIDS = (53150566206, '3a35cc87af396be04d25476a7d298a313cff38d4')
-BUILDS = {'ct7i': CTRL, 'ct10b': MERGE, 'ct10i': MERGE, 'ct10ip': MERGE,
+BPX = (53238905158, 'b0cc0e878df840ac6bed907e4c88265651d3ad97')
+BUILDS = {'ct11bpx': BPX, 'ct7i': CTRL, 'ct10b': MERGE, 'ct10i': MERGE, 'ct10ip': MERGE,
           'ct11r': PIDS, 'ct11p': PIDS, 'ct11bp': PIDS}
 
 
@@ -32,7 +33,8 @@ def api(path, out=None):
 def verify(meta, profile):
     run, sha = BUILDS[profile]
     require((meta['id'], meta['head_sha'], meta['run_attempt']) == (run, sha, 1), 'build identity')
-    require(meta['head_branch'] == 'main' and meta['event'] == 'workflow_dispatch', 'untrusted ref')
+    branch = 'ct11-regression' if profile == 'ct11bpx' else 'main'
+    require(meta['head_branch'] == branch and meta['event'] == 'workflow_dispatch', 'untrusted ref')
     require(meta['repository']['full_name'] == REPO and meta['path'] == '.github/workflows/build.yml',
             'unexpected workflow')
 

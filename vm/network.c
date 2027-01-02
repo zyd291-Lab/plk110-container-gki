@@ -9,6 +9,7 @@
 #include <linux/netfilter_ipv4/ip_tables.h>
 #include <linux/rtnetlink.h>
 #include <linux/veth.h>
+#include <linux/ipv6.h>
 #include <linux/netfilter/xt_physdev.h>
 #include <linux/netfilter/xt_recent.h>
 #include <linux/netfilter/nfnetlink.h>
@@ -110,7 +111,58 @@ static struct sockaddr_in address(int host)
         .sin_addr.s_addr = htonl(0xc0000200u + host) };
 }
 
-static int endpoint(const char *port, const char *peer, int host, int hub, int *udp)
+static struct sockaddr_in6 address6(int host)
+{
+    struct sockaddr_in6 ip = {.sin6_family = AF_INET6, .sin6_port = htons(17662)};
+    if (inet_pton(AF_INET6, "2001:db8:1::", &ip.sin6_addr) != 1)
+        abort();
+    ip.sin6_addr.s6_addr[15] = host;
+    return ip;
+}
+
+static int setup6(const char *peer, int host, int *fd)
+{
+    *fd = socket(AF_INET6, SOCK_DGRAM, 0);
+    CHECK(*fd >= 0);
+    char path[128];
+    snprintf(path, sizeof(path), "/proc/sys/net/ipv6/conf/%s/accept_dad", peer);
+    int knob = open(path, O_WRONLY);
+    CHECK(knob >= 0 && write(knob, "0\n", 2) == 2 && !close(knob));
+    struct sockaddr_in6 ip = address6(host);
+    struct in6_ifreq req = {.ifr6_addr = ip.sin6_addr, .ifr6_prefixlen = 64,
+                            .ifr6_ifindex = if_nametoindex(peer)};
+    CHECK(req.ifr6_ifindex > 0 && !ioctl(*fd, SIOCSIFADDR, &req));
+    CHECK(!bind(*fd, (void *)&ip, sizeof(ip)));
+    struct timeval timeout = {.tv_sec = 2};
+    CHECK(!setsockopt(*fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)));
+    return 0;
+}
+
+static int datagrams(int left, int right, int left6, int right6, int round)
+{
+    unsigned char tx[4096], rx[4096];
+    for (int i = 0; i < 2; i++) {
+        int a = i ? right : left, b = i ? left : right;
+        int a6 = i ? right6 : left6, b6 = i ? left6 : right6;
+        struct sockaddr_in dst = address(i ? 1 : 2);
+        struct sockaddr_in6 dst6 = address6(i ? 1 : 2);
+        for (size_t j = 0; j < sizeof(tx); j++)
+            tx[j] = j * 13 + i + 2 * round;
+        CHECK(sendto(a6, tx, 1232, 0, (void *)&dst6, sizeof(dst6)) == 1232);
+        CHECK(recv(b6, rx, sizeof(rx), 0) == 1232 && !memcmp(tx, rx, 1232));
+        int mode = IP_PMTUDISC_DO;
+        CHECK(!setsockopt(a, IPPROTO_IP, IP_MTU_DISCOVER, &mode, sizeof(mode)));
+        CHECK(sendto(a, tx, sizeof(tx), 0, (void *)&dst, sizeof(dst)) < 0 && errno == EMSGSIZE);
+        mode = IP_PMTUDISC_DONT;
+        CHECK(!setsockopt(a, IPPROTO_IP, IP_MTU_DISCOVER, &mode, sizeof(mode)));
+        CHECK(sendto(a, tx, sizeof(tx), 0, (void *)&dst, sizeof(dst)) == sizeof(tx));
+        CHECK(recv(b, rx, sizeof(rx), 0) == sizeof(rx) && !memcmp(tx, rx, sizeof(tx)));
+    }
+    printf("PLK_MTU cycle=%d ipv6=2 df_rejected=2 ipv4_reassembled=2\n", round);
+    return 0;
+}
+
+static int endpoint(const char *port, const char *peer, int host, int hub, int *udp, int *udp6)
 {
     CHECK(!create_link(port, peer));
     CHECK(!configure_link(port, IFLA_MASTER, if_nametoindex("lab0")));
@@ -130,6 +182,7 @@ static int endpoint(const char *port, const char *peer, int host, int hub, int *
     memcpy(&req.ifr_netmask, &mask, sizeof(mask));
     CHECK(!ioctl(*udp, SIOCSIFNETMASK, &req));
     CHECK(!configure_link(peer, 0, 0));
+    CHECK(!setup6(peer, host, udp6));
     CHECK(!bind(*udp, (void *)&ip, sizeof(ip)));
     struct timeval timeout = {.tv_sec = 2};
     CHECK(!setsockopt(*udp, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)));
@@ -336,9 +389,9 @@ static int cycle(bool filtering, bool physdev, int round)
     int hub = open("/proc/self/ns/net", O_RDONLY | O_CLOEXEC);
     CHECK(hub >= 0 && !create_link("lab0", NULL));
     CHECK(!configure_link("lab0", 0, 0));
-    int left, right;
-    CHECK(!endpoint("port1", "left", 1, hub, &left));
-    CHECK(!endpoint("port2", "right", 2, hub, &right));
+    int left, right, left6, right6;
+    CHECK(!endpoint("port1", "left", 1, hub, &left, &left6));
+    CHECK(!endpoint("port2", "right", 2, hub, &right, &right6));
     const char *path = "/proc/sys/net/bridge/bridge-nf-call-iptables";
     if (filtering) {
         int f = open(path, O_WRONLY);
@@ -373,6 +426,8 @@ static int cycle(bool filtering, bool physdev, int round)
     printf("PLK_NET cycle=%d udp=32 forwarded=%llu physdev_registered=%d\n",
            round, after-before, found);
     CHECK(filtering ? after >= before + 32 : after == before);
+    CHECK(!datagrams(left, right, left6, right6, round));
+    close(left6); close(right6);
     CHECK(!direction_test(fd, left, right, filtering, physdev, round));
     close(left); close(right); close(fd); close(hub);
     return 0;

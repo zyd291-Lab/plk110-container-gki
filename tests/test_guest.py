@@ -3,7 +3,7 @@ import io
 import unittest
 
 from vm.result import validate
-from vm.source import verify, MERGE, PIDS, REPO
+from vm.source import verify, MERGE, PIDS, REPO, BPX
 
 
 def trace(profile):
@@ -14,7 +14,8 @@ def trace(profile):
     lines.append('PLK_TEST cgroup2 PASS')
     if profile.startswith('ct11'):
         lines.extend(['PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16', 'PLK_TEST pids-limits PASS',
-                      'PLK_RACE rounds=8 denied=8 permitted=8 migrations=24 drained=8', 'PLK_TEST pids-race PASS'])
+                      'PLK_RACE rounds=8 denied=8 permitted=8 migrations=24 drained=8', 'PLK_TEST pids-race PASS',
+                      'PLK_REBIND busy=4 legacy_denied=4 restored=4', 'PLK_TEST pids-rebind PASS'])
     if profile in ('ct11set', 'ct11svc'):
         lines.append('PLK_TEST ipset-lifecycle PASS')
     delta = 0 if profile in ('ct7i', 'ct11p', 'ct11r') else 32
@@ -23,6 +24,7 @@ def trace(profile):
     match = 'physdev' if phys else 'ipv4'
     for n, src in enumerate([1, 2, 1, 2]):
         lines.append(f'PLK_NET cycle={n} udp=32 forwarded={delta} physdev_registered={phys}')
+        lines.append(f'PLK_MTU cycle={n} ipv6=2 df_rejected=2 ipv4_reassembled=2')
         if profile in ('ct11recent', 'ct11svc'):
             lines.append(f'PLK_RECENT cycle={n} src={src} entries=1')
         lines.append(f'PLK_RULE cycle={n} src={src} match={match} {rule}')
@@ -51,6 +53,8 @@ class GuestChecks(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             for p, key in [('ct11p', 'delivered=2'), ('ct11bp', 'accepted=1'), ('ct11bp', 'drained=8'),
                            ('ct11bp', 'PLK_RACE'), ('ct10ip', 'match=physdev'), ('ct10ip', 'src=2'),
+                           ('ct11bpx', 'restored=4'), ('ct11bpx', 'ipv6=2'), ('ct11r', 'busy=4'),
+                           ('ct11bp', 'df_rejected=2'), ('ct11bp', 'ipv4_reassembled=2'),
                            ('ct11svc', 'entries=1'), ('ct11set', 'ipset-lifecycle'),
                            ('ct11bp', 'drops=1'), ('ct11bp', 'forwarded=32')]:
                 with self.subTest(profile=p, key=key), self.assertRaises(ValueError):
@@ -60,6 +64,11 @@ class GuestChecks(unittest.TestCase):
         good = dict(id=MERGE[0], head_sha=MERGE[1], run_attempt=1, event='workflow_dispatch',
                     head_branch='main', path='.github/workflows/build.yml', repository={'full_name': REPO})
         verify(good, 'ct10b')
+        branch = good | dict(id=BPX[0], head_sha=BPX[1], head_branch='ct11-regression')
+        verify(branch, 'ct11bpx')
+        for bad in [dict(head_branch='main'), dict(head_sha=PIDS[1]), dict(run_attempt=2)]:
+            with self.assertRaises(ValueError):
+                verify(branch | bad, 'ct11bpx')
         verify(good | dict(id=PIDS[0], head_sha=PIDS[1]), 'ct11bp')
         with self.assertRaises(ValueError):
             verify(good, 'ct11bp')

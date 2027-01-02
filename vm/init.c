@@ -296,6 +296,64 @@ static int pids_race(void)
     return 0;
 }
 
+// Rebinding is asynchronous. Wait for the controller to reappear on v2
+// before re-enabling it, and only retry a busy legacy mount after teardown.
+static int v2_pids_visible(void)
+{
+    FILE *f = fopen("/cg/cgroup.controllers", "r");
+    if (!f)
+        return -1;
+    char key[64];
+    int found = 0;
+    while (fscanf(f, "%63s", key) == 1)
+        found |= !strcmp(key, "pids");
+    int err = ferror(f);
+    fclose(f);
+    return err ? -1 : found;
+}
+
+static int pids_rebind(void)
+{
+    CHECK(!unshare(CLONE_NEWNS));
+    CHECK(!mkdir("/legacy", 0700));
+    CHECK(!mount("none", "/cg", "cgroup2", 0, NULL));
+    for (int i = 0; i < 4; i++) {
+        CHECK(v2_pids_visible() == 1);
+        CHECK(!put("/cg/cgroup.subtree_control", "+pids\n"));
+        CHECK(!mkdir("/cg/live", 0700));
+        CHECK(!put("/cg/live/cgroup.procs", "0\n"));
+        CHECK(!read_count("/cg/live/pids.current", 1));
+        CHECK(mount("none", "/legacy", "cgroup", 0, "pids") == -1 && errno == EBUSY);
+        CHECK(!put("/cg/cgroup.procs", "0\n"));
+        CHECK(!rmdir("/cg/live"));
+        CHECK(!put("/cg/cgroup.subtree_control", "-pids\n"));
+        for (int n = 0; mount("none", "/legacy", "cgroup", 0, "pids"); n++) {
+            CHECK(errno == EBUSY && n < 200);
+            usleep(10000);
+        }
+        CHECK(v2_pids_visible() == 0);
+        CHECK(!mkdir("/legacy/one", 0700));
+        CHECK(!put("/legacy/one/pids.max", "1\n"));
+        CHECK(!put("/legacy/one/cgroup.procs", "0\n"));
+        CHECK(!read_count("/legacy/one/pids.current", 1));
+        pid_t child = fork();
+        if (child == 0)
+            _exit(99);
+        CHECK(child == -1 && errno == EAGAIN);
+        CHECK(!put("/legacy/cgroup.procs", "0\n"));
+        CHECK(!read_count("/legacy/one/pids.current", 0));
+        CHECK(!rmdir("/legacy/one") && !umount("/legacy"));
+        for (int n = 0; v2_pids_visible() == 0; n++) {
+            CHECK(n < 200);
+            usleep(10000);
+        }
+        CHECK(v2_pids_visible() == 1);
+    }
+    CHECK(!umount("/cg"));
+    puts("PLK_REBIND busy=4 legacy_denied=4 restored=4");
+    return 0;
+}
+
 static int network(void)
 {
     return bridge_test(bridge, physdev);
@@ -338,6 +396,7 @@ int main(void)
     if (!strncmp(PROFILE, "ct11", 4)) {
         test("pids-limits", pids_limits);
         test("pids-race", pids_race);
+        test("pids-rebind", pids_rebind);
     }
     if (!strcmp(PROFILE, "ct11set") || !strcmp(PROFILE, "ct11svc"))
         test("ipset-lifecycle", ipset_test);

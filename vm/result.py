@@ -11,7 +11,7 @@ def validate(profile, text, status):
     if profile != 'ct10b':
         expected[:0] = ['userns-map', 'pidns-proc', 'posix-ipc', 'binderfs-lifecycle', 'tmpfs-overlay-xattr']
     if profile.startswith('ct11'):
-        expected[-1:-1] = ['pids-limits', 'pids-race']
+        expected[-1:-1] = ['pids-limits', 'pids-race', 'pids-rebind']
         if text.splitlines().count('PLK_PIDS scopes=8 denied=8 permitted=8 migrations=16') != 1:
             raise ValueError('missing PIDS accounting evidence')
     if profile in ('ct11set', 'ct11svc'):
@@ -28,17 +28,21 @@ def validate(profile, text, status):
     race = ['PLK_RACE rounds=8 denied=8 permitted=8 migrations=24 drained=8']
     if [s for s in markers if s.startswith('PLK_RACE')] != (race if profile.startswith('ct11') else []):
         raise ValueError('unexpected or missing contention evidence')
+    rebind = ['PLK_REBIND busy=4 legacy_denied=4 restored=4']
+    if [s for s in markers if s.startswith('PLK_REBIND')] != (rebind if profile.startswith('ct11') else []):
+        raise ValueError('unexpected or missing rebind evidence')
     filtering = int(profile not in ('ct7i', 'ct11r', 'ct11p'))
     phys = int(profile in ('ct10ip', 'ct11bpx', 'ct11set', 'ct11recent', 'ct11svc'))
     match = 'physdev' if phys else 'ipv4'
     network = []
     for i in range(4):
         network.append(f'PLK_NET cycle={i} udp=32 forwarded={32 * filtering} physdev_registered={phys}')
+        network.append(f'PLK_MTU cycle={i} ipv6=2 df_rejected=2 ipv4_reassembled=2')
         if profile in ('ct11recent', 'ct11svc'):
             network.append(f'PLK_RECENT cycle={i} src={1 + i % 2} entries=1')
         network.append(f'PLK_RULE cycle={i} src={1 + i % 2} match={match} drops={filtering} '
                        f'accepted={filtering} delivered={2 - filtering}')
-    if [s for s in markers if s.startswith(('PLK_NET', 'PLK_RULE', 'PLK_RECENT'))] != network:
+    if [s for s in markers if s.startswith(('PLK_NET', 'PLK_RULE', 'PLK_RECENT', 'PLK_MTU'))] != network:
         raise ValueError('bridge control/counters failed')
     if markers[-1] != f'PLK_DONE {profile} failures=0':
         raise ValueError('guest did not finish cleanly')
