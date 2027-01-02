@@ -27,7 +27,7 @@ jobs:
               || inputs.profile == 'probe' && fromJSON('["ct7ip","ct7l","ct7b"]')
               || inputs.profile == 'edge' && fromJSON('["ct11ipvs","ct11vlan","ct11edge"]')
               || inputs.profile == 'services' && fromJSON('["ct11set","ct11recent","ct11svc"]')
-              || (inputs.profile == 'services' || inputs.profile == 'ct11svc' || inputs.profile == 'ct11recent' || inputs.profile == 'ct11set') && 'plk110-kmi6-services' || inputs.profile == 'pidscheck' && fromJSON('["ct11r","ct11p","ct11bp"]')
+              || inputs.profile == 'pidscheck' && fromJSON('["ct11r","ct11p","ct11bp"]')
               || inputs.profile == 'integrate' && fromJSON('["ct10b","ct10i","ct10ip"]')
               || inputs.profile == 'bridgefix' && fromJSON('["ct9f","ct9e","ct9p","ct9bp"]')
               || inputs.profile == 'bridgecheck' && fromJSON('["ct8f","ct8fp","ct8bp"]')
