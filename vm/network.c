@@ -789,6 +789,9 @@ int routed_nat(void)
 static struct sockaddr_in inner_ip(int host, int segment)
 {
     struct sockaddr_in addr = address(host);
+    // Different ports per endpoint prevent local broadcast loopback from
+    // entering the reverse probe. Both VNIs still share each receive port.
+    addr.sin_port = htons(17660 + host);
     addr.sin_addr.s_addr = htonl(0x0a6e0000u + 256 * segment + host);
     return addr;
 }
@@ -853,20 +856,8 @@ int vxlan_test(void)
         struct sockaddr_in dst = inner_ip(2-side, seg), seen;
         if (i >= 4)
             dst.sin_addr.s_addr = htonl(INADDR_BROADCAST);
-        // A wildcard-bound receiver also sends limited broadcasts. Supply
-        // the overlay source explicitly instead of relying on route selection.
-        struct iovec iov = {.iov_base = &msg, .iov_len = sizeof(msg)};
-        union { struct cmsghdr align; char buf[CMSG_SPACE(sizeof(struct in_pktinfo))]; } control = {0};
-        struct msghdr packet = {.msg_name = &dst, .msg_namelen = sizeof(dst),
-                                .msg_iov = &iov, .msg_iovlen = 1,
-                                .msg_control = control.buf, .msg_controllen = sizeof(control.buf)};
-        struct cmsghdr *c = CMSG_FIRSTHDR(&packet);
-        c->cmsg_level = IPPROTO_IP;
-        c->cmsg_type = IP_PKTINFO;
-        c->cmsg_len = CMSG_LEN(sizeof(struct in_pktinfo));
-        struct in_pktinfo info = {.ipi_spec_dst = inner_ip(1+side, seg).sin_addr};
-        memcpy(CMSG_DATA(c), &info, sizeof(info));
-        CHECK(sendmsg(tx, &packet, 0) == sizeof(msg));
+        struct sockaddr_in expected = inner_ip(1+side, seg);
+        CHECK(sendto(tx, &msg, sizeof(msg), 0, (void *)&dst, sizeof(dst)) == sizeof(msg));
         struct pollfd ready[] = {{rx[seg], POLLIN, 0}, {rx[1-seg], POLLIN, 0}};
         int count = poll(ready, 2, 2500);
         if (count != 1 || ready[0].revents != POLLIN) {
@@ -876,12 +867,12 @@ int vxlan_test(void)
         }
         socklen_t len = sizeof(seen);
         CHECK(recvfrom(rx[seg], &got, sizeof(got), MSG_TRUNC, (void *)&seen, &len) == sizeof(got));
-        if (got != msg || seen.sin_addr.s_addr != info.ipi_spec_dst.s_addr) {
+        if (got != msg || seen.sin_addr.s_addr != expected.sin_addr.s_addr) {
             fprintf(stderr, "PLK_ERROR VXLAN probe=%d expected=%d got=%d src=%08x expect=%08x\n",
-                    i, msg, got, ntohl(seen.sin_addr.s_addr), ntohl(info.ipi_spec_dst.s_addr));
+                    i, msg, got, ntohl(seen.sin_addr.s_addr), ntohl(expected.sin_addr.s_addr));
             return 1;
         }
-        CHECK(seen.sin_port == dst.sin_port && poll(ready, 2, 80) == 0);
+        CHECK(seen.sin_port == expected.sin_port && poll(ready, 2, 80) == 0);
     }
     for (int side = 0; side < 2; side++)
         for (int seg = 0; seg < 2; seg++)
