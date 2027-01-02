@@ -290,3 +290,31 @@ python3 tools/sysvipc_delta.py path/to/ct7i/binder path/to/ct7si/binder
 运行 guest.yml 的 all 或 ct11svc 可取得 PLK110-CT11SVC-source。它将 0001、0003、0005 至 0009 合并为一份补丁，涉及 22 个文件。Git 索引按顺序应用七份补丁与一次应用合并补丁所得的树均为 `08be18dbe063397e3ea7a12c19d1117c242443cc`，反向应用恢复原树。配置片段随包附带，独立于 Git 树校验。与锁定镜像的构建提交 `1dc8bdd` 对照，补丁和两份配置片段均无改动。
 
 [全量复核 53262540425](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53262540425) 使用提交 `fc51bbc`，11 组锁定镜像与源码包任务全部通过。本轮复用了原有内核镜像，仅在云端重新编译测试程序。CT11R 仍是已知有冲突的对照。
+
+### 第 19 轮 · 分区模块依赖
+
+在本机仓库根目录运行以下命令。只读已有 TSV 与内核符号表，第二条另读当前系统的 /proc/modules。不要把实机数据放进 Actions。公开测试仅用合成数据。
+
+```sh
+python3 -B -m tools.module_graph work/full.tsv work/providers.tsv dist/vmlinux.symvers --boot-only
+python3 -B -m tools.module_graph work/full.tsv work/providers.tsv dist/vmlinux.symvers --live
+```
+
+按文件名归一化连字符，以导入和导出的名称、CRC 集合划分变体。相同接口只保留一个代表路径，不能据此断定文件相同。依次选择每组的一个版本，计算每个模块必须先满足的提供方，循环或受阻依赖不会进入已解析集合。任一组合无法全部解析，或实机存在未覆盖模块或边差异，返回 2。没有检查未进入版本表的引用、命名空间、许可证、签名或加载时序。
+
+本次样本中，1,069 条路径归为 702 个模块名，变体列依次代表 zram 和 zsmalloc。vendor_boot 与 vendor_dlkm 中这两组的接口相同。
+
+| CT11SVC 选择 | 静态可解析 | 依赖边 | 与运行中系统一致的边 |
+| --- | ---: | ---: | ---: |
+| 系统 zram，两种 zsmalloc 分别核验 | 701 / 702 | 1,088 | 1,049 / 1,054 |
+| 厂商 zram，两种 zsmalloc 分别核验 | 702 / 702 | 1,093 | 1,054 / 1,054 |
+
+运行中系统有 695 个 Live 模块，其中 5 个在原始全量表之外，故检查仍返回 2。实机依赖来自当前内核，未启动候选镜像。仅取 vendor_boot 时 500 / 506 个模块可解析，60 个名称由其他分区提供。缺失名称涉及 5 个直接依赖者和 1 个间接依赖者。该集合包含可能延后加载的文件，无法由此推断首阶段启动失败。负对照 CT11IPVS 即使与实机边全部吻合，厂商组合也只有 82 / 702 个可解析。
+
+一加公开源码解释了两个差异。以下引用固定在 OnePlus 15 分支的核对提交。
+
+- [zram_opt.c](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8850/blob/4c03af1d6d462b9573a7a9f85b983c6bae49497a/vendor/oplus/kernel/mm/zram_opt/zram_opt.c#L64) 依赖 [hybridswapd.c 导出的 free_zram_is_ok](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8850/blob/4c03af1d6d462b9573a7a9f85b983c6bae49497a/vendor/oplus/kernel/mm/hybridswap_zram/hybridswap/hybridswapd.c#L1236)。样本中的系统 zram 缺少该接口。
+- [厂商分支的 zsmalloc.c](https://github.com/OnePlusOSS/android_kernel_oneplus_sm8850/blob/d56830f69fa7cdda22716d65c8a7c89848938cf2/mm/zsmalloc.c#L1210) 另有 zs_map_object_straddle_info。仅靠边集合无法区分两种 zsmalloc。实机两模块的 scmversion 与厂商组一致。
+- [官方 common 的 Makefile](https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8850/blob/4f5102fdbc811bcc0fd952daaa584db66d40c725/Makefile) 对应 6.12.58，KMI 6。三个仓库均无法按实机厂商版本前缀定位到同一提交。本轮保留 6.12.69 基线。
+
+[云端复验 53263764479](https://github.com/zyd291-Lab/plk110-container-gki/actions/runs/53263764479) 完成 49 项单元测试、CT11SVC 来宾和合并源码补丁复核。
